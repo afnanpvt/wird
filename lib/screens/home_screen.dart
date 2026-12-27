@@ -6,9 +6,12 @@ import 'package:provider/provider.dart';
 
 import '../models/ayah.dart';
 import '../models/quran_script.dart';
+import '../models/translation_language.dart';
 import '../services/app_state.dart';
-import '../utils/stat_formatting.dart';
 import '../widgets/profile_avatar.dart';
+import '../widgets/stats_card.dart';
+import '../widgets/translation_text.dart';
+import 'alerts_screen.dart';
 import 'nightly_recitation_screen.dart';
 import 'reading_screen.dart';
 import 'settings_screen.dart';
@@ -155,6 +158,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const SizedBox(height: 20),
+              if (appState.shouldAskAboutAlerts) ...[
+                const _AlertsQuestion(),
+                const SizedBox(height: 20),
+              ],
               DateTime.now().weekday == DateTime.friday ? const _FridayCard() : _VerseOfTheDay(verse: verse),
               const SizedBox(height: 20),
               if (_isNighttime(DateTime.now())) ...[
@@ -163,7 +170,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
               const _PopularReadsShelf(),
               const SizedBox(height: 20),
-              const _StatsCard(),
+              const StatsCard(),
             ],
           ),
         ),
@@ -399,7 +406,8 @@ class _VerseOfTheDayState extends State<_VerseOfTheDay> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final fontFamily = context.watch<AppState>().quranScript.fontFamily;
+    final appState = context.watch<AppState>();
+    final fontFamily = appState.quranScript.fontFamily;
     final arabicStyle = TextStyle(fontFamily: fontFamily, fontSize: 24, height: 2.1);
     final englishStyle = TextStyle(fontSize: 13.5, height: 1.4, color: colorScheme.onSurface);
 
@@ -424,7 +432,9 @@ class _VerseOfTheDayState extends State<_VerseOfTheDay> {
               final maxWidth = constraints.maxWidth;
               final overflows = !_expanded &&
                   (_overflowsAtTwoLines(widget.verse.arabicText, arabicStyle, maxWidth, direction: TextDirection.rtl) ||
-                      _overflowsAtTwoLines(widget.verse.englishText, englishStyle, maxWidth));
+                      (appState.translationLanguage.isEnglish
+                          ? _overflowsAtTwoLines(widget.verse.englishText, englishStyle, maxWidth)
+                          : _overflowsAtTwoLines(widget.verse.urduText, urduTextStyle(englishStyle), maxWidth, direction: TextDirection.rtl)));
 
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -443,13 +453,7 @@ class _VerseOfTheDayState extends State<_VerseOfTheDay> {
                     style: arabicStyle,
                   ),
                   const SizedBox(height: 10),
-                  Text(
-                    widget.verse.englishText,
-                    textAlign: TextAlign.center,
-                    maxLines: _expanded ? null : 2,
-                    overflow: _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
-                    style: englishStyle,
-                  ),
+                  TranslationText(ayah: widget.verse, style: englishStyle, maxLines: _expanded ? null : 2),
                   if (overflows) ...[
                     const SizedBox(height: 8),
                     Center(
@@ -470,153 +474,42 @@ class _VerseOfTheDayState extends State<_VerseOfTheDay> {
   }
 }
 
-class _Stat {
-  final String label;
-  final String value;
-  _Stat(this.label, this.value);
-}
-
-/// Swipeable Today / Week / All time stats, so the home screen surfaces one
-/// clear window at a time instead of every number at once.
-class _StatsCard extends StatefulWidget {
-  const _StatsCard();
-
-  @override
-  State<_StatsCard> createState() => _StatsCardState();
-}
-
-class _StatsCardState extends State<_StatsCard> with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
+/// Asked once, on Home, after the first reading: when to send reminders.
+class _AlertsQuestion extends StatelessWidget {
+  const _AlertsQuestion();
 
   @override
   Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
     final colorScheme = Theme.of(context).colorScheme;
-
     return Container(
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-      ),
+      padding: const EdgeInsets.fromLTRB(20, 18, 12, 10),
+      decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(16)),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TabBar(
-            controller: _tabController,
-            dividerColor: Colors.transparent,
-            indicatorColor: colorScheme.onSurface,
-            indicatorSize: TabBarIndicatorSize.label,
-            labelColor: colorScheme.onSurface,
-            unselectedLabelColor: colorScheme.onSurfaceVariant,
-            labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            tabs: const [Tab(text: 'Today'), Tab(text: 'Week'), Tab(text: 'All time')],
-          ),
-          SizedBox(
-            height: 168,
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _StatsGrid(stats: [
-                  _Stat('Ayahs read', '${appState.ayahsReadToday}'),
-                  _Stat('Time reading', formatDuration(appState.readingSecondsToday)),
-                  _Stat('Hasanat', formatCompactCount(appState.hasanatToday)),
-                ]),
-                _StatsGrid(stats: [
-                  _Stat('Ayahs read', '${appState.ayahsReadThisWeek}'),
-                  _Stat('Time reading', formatDuration(appState.readingSecondsThisWeek)),
-                  _Stat('Hasanat', formatCompactCount(appState.hasanatThisWeek)),
-                ]),
-                _StatsGrid(stats: [
-                  _Stat('Ayahs read', '${appState.totalAyahsRead}'),
-                  _Stat('Time reading', formatDuration(appState.totalReadingSeconds)),
-                  _Stat('Best streak', '${appState.longestStreak}'),
-                  _Stat('Hasanat', formatCompactCount(appState.totalHasanat)),
-                ]),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Two stats per row rather than one long row of three-or-four - the old
-/// single-row layout meant All Time's four stats squeezed into the same
-/// width as Today/Week's three, each getting narrower the more stats a
-/// window had. A trailing odd stat out (Hasanat, on Today/Week) gets its own
-/// full-width row instead of a lone half-width column with an awkward gap
-/// next to it.
-class _StatsGrid extends StatelessWidget {
-  final List<_Stat> stats;
-  const _StatsGrid({required this.stats});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final rows = <List<_Stat>>[
-      for (var i = 0; i < stats.length; i += 2) stats.sublist(i, i + 2 > stats.length ? stats.length : i + 2),
-    ];
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-      child: Column(
-        children: [
-          for (var r = 0; r < rows.length; r++) ...[
-            if (r > 0) ...[
-              const SizedBox(height: 14),
-              Divider(height: 1, color: colorScheme.outlineVariant),
-              const SizedBox(height: 14),
+          const Text('When should we remind you to read?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              TextButton(
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  foregroundColor: colorScheme.onSurface,
+                  textStyle: const TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700),
+                ),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AlertsScreen())),
+                child: const Text('Choose a time'),
+              ),
+              const SizedBox(width: 16),
+              TextButton(
+                style: TextButton.styleFrom(foregroundColor: colorScheme.onSurfaceVariant),
+                onPressed: context.read<AppState>().markAlertsAsked,
+                child: const Text('Not now'),
+              ),
             ],
-            if (rows[r].length == 2)
-              Row(
-                children: [
-                  Expanded(child: _StatCell(rows[r][0])),
-                  SizedBox(width: 1, height: 40, child: Container(color: colorScheme.outlineVariant)),
-                  Expanded(child: _StatCell(rows[r][1])),
-                ],
-              )
-            else
-              _StatCell(rows[r][0]),
-          ],
+          ),
         ],
       ),
-    );
-  }
-}
-
-class _StatCell extends StatelessWidget {
-  final _Stat stat;
-  const _StatCell(this.stat);
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      children: [
-        Text(
-          stat.value,
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          stat.label,
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
-        ),
-      ],
     );
   }
 }

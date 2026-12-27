@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../models/ayah.dart';
 import '../models/quran_script.dart';
 import '../services/app_state.dart';
+import '../widgets/translation_text.dart';
 
 class _NightlyStep {
   final int surahNumber;
@@ -54,9 +55,7 @@ class _NightlyRecitationScreenState extends State<NightlyRecitationScreen> {
   late final AppState _appState;
   int _step = 0;
   bool _finished = false;
-  // Steps already credited to today's reading, so stepping back and forward
-  // again never counts the same recitation twice.
-  final _credited = <int>{};
+  bool _creditedAny = false;
   final _sitting = Stopwatch()..start();
   int _flushedSeconds = 0;
 
@@ -78,7 +77,8 @@ class _NightlyRecitationScreenState extends State<NightlyRecitationScreen> {
   /// Counts the step you're leaving toward today's ayahs, hasanat and streak,
   /// exactly like reading it from the reading screen would.
   void _creditStep(int index) {
-    if (!_credited.add(index)) return;
+    _creditedAny = true;
+    _flushTime();
     final step = _steps[index];
     _appState.recordAyahsRead(step.surahNumber, step.fromAyah, step.toAyah);
   }
@@ -86,7 +86,7 @@ class _NightlyRecitationScreenState extends State<NightlyRecitationScreen> {
   /// Adds the time spent here to today's reading time (only once something
   /// has actually been credited), without double-counting on a second flush.
   void _flushTime() {
-    if (_credited.isEmpty) return;
+    if (!_creditedAny) return;
     final total = _sitting.elapsed.inSeconds;
     final delta = total - _flushedSeconds;
     if (delta <= 0) return;
@@ -257,8 +257,9 @@ class _AyahBlock extends StatelessWidget {
           ),
           if (appState.showTranslation) ...[
             const SizedBox(height: 10),
-            Text(
-              ayah.englishText,
+            TranslationText(
+              ayah: ayah,
+              textAlign: TextAlign.start,
               style: TextStyle(fontSize: 14.5 * appState.fontScale, height: 1.5, color: colorScheme.onSurfaceVariant),
             ),
           ],

@@ -8,11 +8,14 @@ import '../models/bookmark.dart';
 import '../models/favorite_ayah.dart';
 import '../models/quran_script.dart';
 import '../models/reciter.dart';
+import '../models/scenery.dart';
 import '../models/streak_state.dart';
+import '../models/translation_language.dart';
 import 'backup_service.dart';
 import 'bookmarks_service.dart';
 import 'favorites_service.dart';
 import 'friends_service.dart';
+import 'home_widgets.dart';
 import 'playback_service.dart';
 import 'progress_service.dart';
 import 'quran_repository.dart';
@@ -42,6 +45,8 @@ class AppState extends ChangeNotifier {
   String? avatarSeed;
   AppThemeMode themeMode = AppThemeMode.light;
   bool useSimpleTranslation = false;
+  TranslationLanguage translationLanguage = TranslationLanguage.english;
+  Scenery? scenery;
   QuranScript quranScript = QuranScript.indoPakNastaleeq;
   Reciter reciter = Reciter.yasserAlDosari;
   List<FavoriteAyah> favorites = const [];
@@ -65,6 +70,8 @@ class AppState extends ChangeNotifier {
     avatarSeed = _settingsService.getAvatarSeed();
     themeMode = _settingsService.getThemeMode();
     useSimpleTranslation = _settingsService.getUseSimpleTranslation();
+    translationLanguage = _settingsService.getTranslationLanguage();
+    scenery = _settingsService.getScenery();
     fontScale = _settingsService.getFontScale();
     showTranslation = _settingsService.getShowTranslation();
     showTransliteration = _settingsService.getShowTransliteration();
@@ -73,6 +80,7 @@ class AppState extends ChangeNotifier {
     isLoaded = true;
     notifyListeners();
     unawaited(reminders.reschedule());
+    unawaited(HomeWidgets.update(this));
   }
 
   Future<void> setScript(QuranScript script) async {
@@ -81,6 +89,7 @@ class AppState extends ChangeNotifier {
     await quran.load(script);
     await _settingsService.saveScript(script);
     notifyListeners();
+    unawaited(HomeWidgets.update(this));
   }
 
   Future<void> setReciter(Reciter value) async {
@@ -110,6 +119,15 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether Home should still ask when to send reminders - only once there
+  /// is some reading behind it, and never again after an answer.
+  bool get shouldAskAboutAlerts => !_settingsService.getAlertsAsked() && !reminders.enabled && totalAyahsRead > 0;
+
+  Future<void> markAlertsAsked() async {
+    await _settingsService.saveAlertsAsked();
+    notifyListeners();
+  }
+
   bool get hasSeenCoachTour => _settingsService.getHasSeenCoachTour();
 
   Future<void> markCoachTourSeen() => _settingsService.saveHasSeenCoachTour();
@@ -123,6 +141,27 @@ class AppState extends ChangeNotifier {
   Future<void> setUseSimpleTranslation(bool value) async {
     useSimpleTranslation = value;
     await _settingsService.saveUseSimpleTranslation(value);
+    notifyListeners();
+    unawaited(HomeWidgets.update(this));
+  }
+
+  Future<void> setTranslationLanguage(TranslationLanguage value) async {
+    translationLanguage = value;
+    await _settingsService.saveTranslationLanguage(value);
+    notifyListeners();
+    unawaited(HomeWidgets.update(this));
+  }
+
+  Future<void> setScenery(Scenery? value) async {
+    scenery = value;
+    notifyListeners();
+    await _settingsService.saveScenery(value);
+  }
+
+  /// Applies a size straight away without saving it, so text follows the
+  /// slider while it is still being dragged. [setFontScale] saves it.
+  void previewFontScale(double scale) {
+    fontScale = scale;
     notifyListeners();
   }
 
@@ -146,31 +185,27 @@ class AppState extends ChangeNotifier {
 
   /// Updates streak/stats tracking only. Does not touch any bookmark's
   /// position — callers decide separately, via [updateBookmarkPosition],
-  /// whether this read should move a bookmark.
-  Future<void> recordAyahRead(int surahNumber, int ayahNumber) async {
-    final hasanat = quran.hasanatForAyah(surahNumber, ayahNumber);
-    await _streakService.recordAyahRead(surahNumber, ayahNumber, hasanat);
-    streakState = _streakService.getState();
-    _dayOutcomesCache = null;
-    notifyListeners();
-    unawaited(reminders.onReadToday());
-    unawaited(_syncFriendsStatsIfOptedIn());
-    unawaited(_pushBackupIfSignedIn());
-  }
+  /// whether this read should move a bookmark. Returns false if the ayah was
+  /// already counted in this sitting (see [StreakService.recordAyahRead]).
+  Future<bool> recordAyahRead(int surahNumber, int ayahNumber) => recordAyahsRead(surahNumber, ayahNumber, ayahNumber);
 
-  /// Same crediting as [recordAyahRead], for a whole run of ayahs at once
-  /// (the nightly recitation steps) - one notify and one friends/backup sync
-  /// for the batch instead of one per ayah.
-  Future<void> recordAyahsRead(int surahNumber, int fromAyah, int toAyah) async {
+  /// Records a whole run of ayahs at once (the nightly recitation steps) -
+  /// one notify and one friends/backup sync for the batch instead of one per
+  /// ayah.
+  Future<bool> recordAyahsRead(int surahNumber, int fromAyah, int toAyah) async {
+    var counted = false;
     for (var n = fromAyah; n <= toAyah; n++) {
-      await _streakService.recordAyahRead(surahNumber, n, quran.hasanatForAyah(surahNumber, n));
+      if (await _streakService.recordAyahRead(surahNumber, n, quran.hasanatForAyah(surahNumber, n))) counted = true;
     }
+    if (!counted) return false;
     streakState = _streakService.getState();
     _dayOutcomesCache = null;
     notifyListeners();
     unawaited(reminders.onReadToday());
+    unawaited(HomeWidgets.update(this));
     unawaited(_syncFriendsStatsIfOptedIn());
     unawaited(_pushBackupIfSignedIn());
+    return true;
   }
 
   /// Fire-and-forget push of this device's stats to Firestore, if (and only
@@ -190,6 +225,7 @@ class AppState extends ChangeNotifier {
       ayahsThisWeek: _streakService.ayahsReadThisWeek(),
       hasanatThisWeek: _streakService.hasanatThisWeek(),
       lastActiveDate: dateKey(DateTime.now()),
+      graceAvailable: streakState.graceAvailable,
     );
   }
 
@@ -246,6 +282,7 @@ class AppState extends ChangeNotifier {
     favorites = _favoritesService.getAll();
     _dayOutcomesCache = null;
     notifyListeners();
+    unawaited(HomeWidgets.update(this));
   }
 
   Future<void> updateBookmarkPosition(String bookmarkId, int surahNumber, int ayahNumber) async {
@@ -337,6 +374,7 @@ class AppState extends ChangeNotifier {
 
   int ayahsReadOn(DateTime date) => _streakService.ayahsReadOn(date);
   int hasanatOn(DateTime date) => _streakService.hasanatOn(date);
+  List<int> readingSecondsByHour(DateTime date) => _streakService.readingSecondsByHour(date);
   int readingSecondsOn(DateTime date) => _streakService.readingSecondsOn(date);
 
   /// Full day-by-day maps (key: 'yyyy-MM-dd'), for the calendar screen's
@@ -392,6 +430,14 @@ class AppState extends ChangeNotifier {
       reciter: reciter,
       startAyahIndex: startAyahIndex,
     );
+  }
+
+  /// Where listening last got to: surah number and ayah index.
+  (int, int)? get listeningPoint => _settingsService.getListeningPoint();
+
+  Future<void> saveListeningPoint(int surahNumber, int ayahIndex) async {
+    if (listeningPoint == (surahNumber, ayahIndex)) return;
+    await _settingsService.saveListeningPoint(surahNumber, ayahIndex);
   }
 
   bool isFavorite(int surahNumber, int ayahNumber) =>

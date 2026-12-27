@@ -5,6 +5,7 @@ class Ayah {
   final String englishText;
   final String simpleEnglishText;
   final String transliterationText;
+  final String urduText;
 
   const Ayah({
     required this.surahNumber,
@@ -13,5 +14,6 @@ class Ayah {
     required this.englishText,
     required this.simpleEnglishText,
     required this.transliterationText,
+    required this.urduText,
   });
 }

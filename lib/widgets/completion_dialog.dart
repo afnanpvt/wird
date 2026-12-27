@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../utils/stat_formatting.dart';
+
 /// Compact so a large hasanat total never wraps the stat block - matches
 /// the same abbreviation the reading screen's own running-total chip uses,
 /// for the same reason (see _formatCompactHasanat in reading_screen.dart).
@@ -12,7 +14,7 @@ String _formatCompact(int n) {
 Future<void> showCompletionDialog(
   BuildContext context, {
   required int ayahsThisSession,
-  required int ayahsToday,
+  required Duration timeThisSession,
   required int hasanatThisSession,
 }) {
   final colorScheme = Theme.of(context).colorScheme;
@@ -49,14 +51,14 @@ Future<void> showCompletionDialog(
                 Expanded(
                   child: _Stat(
                     value: '$ayahsThisSession',
-                    label: 'this session',
+                    label: ayahsThisSession == 1 ? 'ayah' : 'ayahs',
                   ),
                 ),
                 SizedBox(width: 1, height: 40, child: Container(color: colorScheme.outlineVariant)),
                 Expanded(
                   child: _Stat(
-                    value: '$ayahsToday',
-                    label: 'today',
+                    value: formatDuration(timeThisSession.inSeconds),
+                    label: 'reading',
                   ),
                 ),
                 SizedBox(width: 1, height: 40, child: Container(color: colorScheme.outlineVariant)),

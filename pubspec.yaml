@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.14.0+28
+version: 1.15.0+29
 
 environment:
   sdk: ^3.12.2
@@ -54,6 +54,7 @@ dependencies:
   adhan_dart: ^2.0.1
   geolocator: ^14.0.1
   timezone: ^0.11.2
+  qr: ^4.0.1
 
 dev_dependencies:
   flutter_test:
@@ -94,6 +95,7 @@ flutter:
     - assets/data/quran_en_saheeh.json
     - assets/data/quran_en_simple.json
     - assets/data/quran_en_transliteration.json
+    - assets/data/quran_ur_jalandhari.json
     - assets/data/surah_list.json
     - assets/data/juz_starts.json
     - assets/data/quran_letter_counts.json
@@ -111,6 +113,18 @@ flutter:
 
   # For details regarding adding assets from package dependencies, see
   # https://flutter.dev/to/asset-from-package
+
+  shaders:
+    - shaders/sky_hills.frag
+    - shaders/sky_sea.frag
+    - shaders/sky_desert.frag
+    - shaders/sky_lake.frag
+    - shaders/sky_snow.frag
+    - shaders/sky_forest.frag
+    - shaders/sky_clouds.frag
+    - shaders/sky_rain.frag
+    - shaders/sky_night.frag
+    - shaders/sky_aurora.frag
 
   fonts:
     - family: Inter
@@ -153,3 +167,6 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+    - family: NotoNastaliqUrdu
+      fonts:
+        - asset: assets/fonts/NotoNastaliqUrdu.ttf

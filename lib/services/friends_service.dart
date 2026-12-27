@@ -137,6 +137,7 @@ class FriendsService {
     required int ayahsThisWeek,
     required int hasanatThisWeek,
     required String lastActiveDate,
+    required bool graceAvailable,
   }) async {
     // No-op until this device has opted in (see hasProfile) - never
     // provisions an account or touches the network on its own.
@@ -150,6 +151,7 @@ class FriendsService {
         'ayahsThisWeek': ayahsThisWeek,
         'hasanatThisWeek': hasanatThisWeek,
         'lastActiveDate': lastActiveDate,
+        'graceAvailable': graceAvailable,
         'lastSyncedAt': FieldValue.serverTimestamp(),
       });
     } catch (_) {
@@ -157,14 +159,20 @@ class FriendsService {
     }
   }
 
-  /// Sends a friend request by code. Throws [ArgumentError] if no user has
-  /// that code (surfaced to the UI as "code not found").
-  Future<void> sendFriendRequestByCode(String friendCode) async {
+  /// Whose code this is. Throws [ArgumentError], with a message fit for the
+  /// screen, if it is nobody's or your own.
+  Future<FriendProfile> findByCode(String friendCode) async {
     final normalized = friendCode.trim().toUpperCase();
     final matches = await _firestore.collection('users').where('friendCode', isEqualTo: normalized).limit(1).get();
-    if (matches.docs.isEmpty) throw ArgumentError('No user with that friend code');
-    final targetUid = matches.docs.first.id;
-    if (targetUid == _uid) throw ArgumentError("That's your own code");
+    if (matches.docs.isEmpty) throw ArgumentError("That invite doesn't work any more.");
+    final match = matches.docs.first;
+    if (match.id == _uid) throw ArgumentError("That's your own invite.");
+    return FriendProfile.fromMap(match.id, match.data());
+  }
+
+  /// Sends a friend request by code. Throws as [findByCode] does.
+  Future<void> sendFriendRequestByCode(String friendCode) async {
+    final targetUid = (await findByCode(friendCode)).uid;
 
     final myProfile = await getOwnProfile();
     await _firestore.collection('friendRequests').doc(targetUid).collection('incoming').doc(_uid).set({

@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 class PrivacyScreen extends StatelessWidget {
   const PrivacyScreen({super.key});
 
-  static const _lastUpdated = 'September 23, 2026';
+  static const _lastUpdated = 'December 27, 2026';
 
   @override
   Widget build(BuildContext context) {
@@ -44,8 +44,8 @@ class PrivacyScreen extends StatelessWidget {
             section(
               'Friends (optional, off by default)',
               "If you open the Friends tab and choose to enable it, wird creates an anonymous account and shares "
-                  "only the numbers you choose to show (streak, ayahs read, hasanat) with the friends you add by "
-                  "code. It never shares which specific verses you've read. Friends is entirely separate from the "
+                  "only the numbers you choose to show (streak, ayahs read, hasanat) with the friends you "
+                  "accept. It never shares which specific verses you've read. Friends is entirely separate from the "
                   "backup feature below - enabling one does not enable the other.",
             ),
             section(

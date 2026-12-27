@@ -6,11 +6,14 @@ import 'package:timezone/timezone.dart' as tz;
 import 'settings_service.dart';
 import 'streak_service.dart';
 
-/// Quran reminders at each real prayer time for wherever the reader is.
+/// When reminders arrive: around the hour the reader usually reads, at each
+/// prayer, or at one time they picked.
+enum ReminderMode { smart, prayer, custom }
+
+/// Quran reminders, scheduled a week ahead as local notifications.
 ///
-/// Times are computed on-device from a one-time coarse location (adhan_dart,
-/// no network) and scheduled as local notifications for the next week, so
-/// they arrive on the prayer itself rather than at a fixed clock hour. The
+/// Prayer times are computed on-device from a one-time coarse location (adhan_dart,
+/// no network), so they arrive on the prayer itself wherever the reader is. The
 /// copy deliberately never mentions the time of day, since a notification
 /// can land a little late under battery saver.
 ///
@@ -72,21 +75,34 @@ class ReminderService {
 
   bool get enabled => _settings.getRemindersEnabled();
 
+  ReminderMode get mode => ReminderMode.values.byName(_settings.getReminderMode());
+
+  int get customMinutes => _settings.getReminderMinutes();
+
+  /// Minutes after midnight for smart time, and whether it comes from this
+  /// reader's own habit yet.
+  ({int minutes, bool learned}) smartTime() {
+    final hour = _streak.usualReadingHour();
+    return (minutes: (hour ?? 20) * 60, learned: hour != null);
+  }
+
   Future<void> _init() => _plugin.initialize(
         settings: const InitializationSettings(
           android: AndroidInitializationSettings('drawable/ic_launcher_foreground'),
         ),
       );
 
-  /// Asks for notification + coarse location permission, remembers where
-  /// the reader is, and schedules. Returns false (and stays off) if either
-  /// permission is refused or no location can be found.
-  Future<bool> enable() async {
+  /// Asks for notification permission (and coarse location, for prayer times)
+  /// and schedules. Returns false, leaving things as they were, if something
+  /// it needs is refused or no location can be found.
+  Future<bool> enable(ReminderMode mode, {int? customMinutes}) async {
     await _init();
     final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     if (await android?.requestNotificationsPermission() == false) return false;
-    if (!await _refreshLocation()) return false;
+    if (mode == ReminderMode.prayer && !await _refreshLocation()) return false;
     await android?.requestExactAlarmsPermission();
+    await _settings.saveReminderMode(mode.name);
+    if (customMinutes != null) await _settings.saveReminderMinutes(customMinutes);
     await _settings.saveRemindersEnabled(true);
     await reschedule();
     return true;
@@ -123,13 +139,27 @@ class ReminderService {
     }
   }
 
+  /// The moments to remind on [day], in order.
+  List<DateTime> _timesOn(DateTime day) {
+    if (mode != ReminderMode.prayer) {
+      final minutes = mode == ReminderMode.smart ? smartTime().minutes : customMinutes;
+      return [DateTime(day.year, day.month, day.day, minutes ~/ 60, minutes % 60)];
+    }
+    final coords = _settings.getReminderCoords();
+    if (coords == null) return const [];
+    final times = PrayerTimes(
+      coordinates: Coordinates(coords.$1, coords.$2),
+      date: DateTime.utc(day.year, day.month, day.day, 12),
+      calculationParameters: CalculationMethodParameters.muslimWorldLeague(),
+    );
+    return [for (final prayer in _prayers) times.timeForPrayer(prayer)];
+  }
+
   /// Rebuilds the next week of reminders. Safe to call as often as needed
   /// (app start, resume, after the first read of the day).
   Future<void> reschedule() async {
     if (!enabled) return;
     try {
-      final coords = _settings.getReminderCoords();
-      if (coords == null) return;
       await _init();
       await _cancelAll();
 
@@ -137,16 +167,11 @@ class ReminderService {
       final exact = await android?.canScheduleExactNotifications() ?? false;
       final mode = exact ? AndroidScheduleMode.exactAllowWhileIdle : AndroidScheduleMode.inexactAllowWhileIdle;
 
-      final coordinates = Coordinates(coords.$1, coords.$2);
-      final params = CalculationMethodParameters.muslimWorldLeague();
       final now = DateTime.now();
       final readToday = _streak.ayahsReadToday() > 0;
 
       for (var day = 0; day < _horizonDays; day++) {
-        final date = DateTime.utc(now.year, now.month, now.day + day, 12);
-        final times = PrayerTimes(coordinates: coordinates, date: date, calculationParameters: params);
-        for (var p = 0; p < _prayers.length; p++) {
-          final at = times.timeForPrayer(_prayers[p]);
+        for (final (p, at) in _timesOn(DateTime(now.year, now.month, now.day + day)).indexed) {
           if (!at.isAfter(now)) continue;
           // Already read today: no more reminders until tomorrow.
           if (readToday && day == 0) continue;
@@ -160,8 +185,8 @@ class ReminderService {
             notificationDetails: const NotificationDetails(
               android: AndroidNotificationDetails(
                 _channelId,
-                'Prayer-time reminders',
-                channelDescription: 'A nudge to read Quran at each prayer time',
+                'Reading reminders',
+                channelDescription: 'A nudge to read Quran at the time you chose',
                 importance: Importance.high,
                 priority: Priority.high,
               ),

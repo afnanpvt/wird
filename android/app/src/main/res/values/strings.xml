@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">wird</string>
+    <string name="widget_verse_name">Verse of the day</string>
+    <string name="widget_verse_about">A new ayah every day, with its translation.</string>
+    <string name="widget_verse_empty">Open wird to bring in today\'s verse.</string>
+    <string name="widget_streak_name">Streak and today</string>
+    <string name="widget_streak_about">Your streak and the last seven days.</string>
+    <string name="widget_day_streak">day streak</string>
+    <string name="widget_read_today">Read today</string>
+    <string name="widget_not_yet">Today is still open</string>
 </resources>

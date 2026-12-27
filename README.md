@@ -26,7 +26,21 @@ add `https://afnanpvt.github.io/wird/repo` as a custom repo in the [f-droid clie
 
 either way android will warn you about installing from outside the play store. expected for an app that isn't on the play store, not a sign anything's wrong. every release is signed with the same key, so updates stay clean whichever way you installed.
 
-## what's new in 1.14.0
+## what's new in 1.15.0
+
+- **a timer worth looking at**: while you read, a small living landscape sits above the ayah and counts what you've read today, carrying on each time you come back. tap it to pick one of ten places, from a misty forest to the northern lights, or let the place change as you read
+- **urdu**: fateh muhammad jalandhari's translation. switch between english and urdu right under the ayah
+- **listening, redone**: the words follow the recitation over the same scenery. tap any ayah to play from it, set a sleep timer, and pick up where you stopped
+- **widgets**: the verse of the day, and your streak with the last seven days, on your home screen
+- **reminders at your time**: smart time learns the hour you usually read. prayer times and a time you pick are there too
+- **friends is a circle**: see who has read today, and invite someone with a link or a qr code
+- **stats you can touch**: today by the hour, the week by the day, all time by the month
+- text size changes in front of you, on the ayah you are reading
+- going back over an ayah in the same sitting counts once. coming back to it later counts again
+- fixed back returning to an earlier surah or juz after moving on from it
+- fixed a friend's streak still showing after they had stopped reading
+
+and from 1.14.0:
 
 - **prayer-time nudges**: an optional, friendly reminder to read at Fajr, Dhuhr, Asr, Maghrib and Isha, timed to wherever you are. off until you turn it on, and your location never leaves your phone
 - **one calendar**: your reading calendar and stats now live in a single view, shaded by ayahs, hasanat or time
@@ -84,12 +98,12 @@ and from 1.7.1: seamless confetti-celebrated surah transitions while listening, 
 
 - reads the quran in three different scripts, indo-pak nastaleeq, uthmani naskh, and uthmani with tajweed color-coding, switchable anytime, each paired with a properly-sourced font and text so the actual letterforms and marks render correctly, not just "close enough"
 - tap play on any ayah to hear it recited, or tap a surah's play icon in browse to listen straight through it in the background - four reciters to pick from in settings, streamed on demand
-- arabic text alongside two english translations (saheeh international, and the clear quran for when the literal translation isn't clicking), plus an optional transliteration line
+- arabic text with a translation in urdu (fateh muhammad jalandhari) or english (saheeh international, and the clear quran for when the literal translation isn't clicking), plus an optional transliteration line
 - as many named bookmarks as you want, one of them set as your home screen default, the rest just sitting there until you resave them
 - save any verse with a tap, find it again later under browse's saved tab
 - hasanat: a running total of the reward for reciting, counted the traditional way (ten per letter)
 - tracks a daily streak with a grace day built in, because missing one day shouldn't erase everything you built, shown as a real calendar you can page through, not just a number
-- honest stats only, swipeable by today/this week/all time: ayahs read, time spent reading, best streak. no invented "% of quran read" number, because the app genuinely doesn't know your reading history from before you installed it, and pretending otherwise felt dishonest
+- honest stats only, by today, the week and all time: ayahs read, time spent reading, best streak. no invented "% of quran read" number, because the app genuinely doesn't know your reading history from before you installed it, and pretending otherwise felt dishonest
 - suggests surah al-kahf on fridays, in place of the verse of the day, without touching your saved progress
 - a guided nightly recitation, one step at a time through the authentically-established nightly verses, with real progress
 - a quiet shelf of commonly-read surahs on the home screen for a quick one-tap read, without touching your continue-reading spot
@@ -114,9 +128,9 @@ another one as of 1.9.0: the friends feature, covered fully below.
 
 ## the friends feature
 
-entirely opt-in: nothing happens until you open the friends tab yourself and go through setup (pick a name, get a friend code). don't open that tab, and wird behaves exactly like the rest of this readme describes, fully offline.
+entirely opt-in: nothing happens until you open the friends tab yourself and go through setup (pick a name). don't open that tab, and wird behaves exactly like the rest of this readme describes, fully offline.
 
-if you do set it up: you get a friend code to share with people you actually know, a small leaderboard of streaks/ayahs/hasanat between you and whoever you've added, and a nudge when a friend reads. there's no way to browse or discover other users, no public profile, nothing searchable, adding someone requires their code. no private messaging, no real name required (you pick what shows), no location.
+if you do set it up: you invite people you actually know with a link or a qr code, and sit in one circle. a ring around someone means they have read today, and a tap shows the numbers they chose to share. you get a nudge when a friend reads. there's no way to browse or discover other users, no public profile, nothing searchable, joining someone takes their invite and their yes. no private messaging, no real name required (you pick what shows), no location.
 
 ## contributing
 

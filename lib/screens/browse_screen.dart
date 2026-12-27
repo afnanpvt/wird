@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/quran_script.dart';
+import '../models/translation_language.dart';
 import '../services/app_state.dart';
+import '../widgets/translation_text.dart';
 import '../widgets/quick_page_physics.dart';
 import '../widgets/surah_list_view.dart';
 import 'reading_screen.dart';
@@ -241,10 +243,15 @@ class _SavedListView extends StatelessWidget {
           subtitle: Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              appState.useSimpleTranslation ? ayah.simpleEnglishText : ayah.englishText,
+              appState.translationLanguage.isEnglish
+                  ? (appState.useSimpleTranslation ? ayah.simpleEnglishText : ayah.englishText)
+                  : ayah.urduText,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: colorScheme.onSurfaceVariant),
+              textDirection: appState.translationLanguage.isEnglish ? null : TextDirection.rtl,
+              style: appState.translationLanguage.isEnglish
+                  ? TextStyle(color: colorScheme.onSurfaceVariant)
+                  : urduTextStyle(TextStyle(fontSize: 14, color: colorScheme.onSurfaceVariant)),
             ),
           ),
           trailing: IconButton(

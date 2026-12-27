@@ -7,9 +7,11 @@ import '../models/reciter.dart';
 import '../services/app_state.dart';
 import '../services/friends_service.dart';
 import '../services/playback_service.dart';
+import '../services/reminder_service.dart';
 import '../widgets/avatar_picker_grid.dart';
 import '../widgets/profile_avatar.dart';
 import 'about_screen.dart';
+import 'alerts_screen.dart';
 import 'backup_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -175,6 +177,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 28),
             const _BackupStatusRow(),
           ],
+          SizedBox(height: FeatureFlags.backupEnabled ? 10 : 28),
+          const _AlertsRow(),
           const SizedBox(height: 40),
           Text('APPEARANCE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: colorScheme.onSurfaceVariant)),
           const SizedBox(height: 12),
@@ -217,10 +221,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 10),
           ],
           const SizedBox(height: 40),
-          Text('REMINDERS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: colorScheme.onSurfaceVariant)),
-          const SizedBox(height: 8),
-          const _RemindersTile(),
-          const SizedBox(height: 40),
           Text('YOUR DATA', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: colorScheme.onSurfaceVariant)),
           const SizedBox(height: 8),
           Text(_yourDataCopy(), style: TextStyle(fontSize: 13.5, height: 1.5, color: colorScheme.onSurface)),
@@ -240,59 +240,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
-/// Prayer-time Quran reminders (see ReminderService). Off until you flip it,
-/// which is also the moment the notification and location prompts appear.
-class _RemindersTile extends StatefulWidget {
-  const _RemindersTile();
-
-  @override
-  State<_RemindersTile> createState() => _RemindersTileState();
-}
-
-class _RemindersTileState extends State<_RemindersTile> {
-  late bool _on;
-  bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _on = context.read<AppState>().reminders.enabled;
-  }
-
-  Future<void> _toggle(bool value) async {
-    final reminders = context.read<AppState>().reminders;
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _busy = true);
-    var result = value;
-    if (value) {
-      result = await reminders.enable();
-      if (!result) {
-        messenger.showSnackBar(const SnackBar(
-          content: Text('Reminders need notification and location permission to find your prayer times.'),
-        ));
-      }
-    } else {
-      await reminders.disable();
-    }
-    if (mounted) {
-      setState(() {
-        _on = result;
-        _busy = false;
-      });
-    }
-  }
+/// Opens [AlertsScreen], showing what is chosen now.
+class _AlertsRow extends StatelessWidget {
+  const _AlertsRow();
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return SwitchListTile(
-      contentPadding: EdgeInsets.zero,
-      value: _on,
-      onChanged: _busy ? null : _toggle,
-      title: const Text('Prayer-time nudges', style: TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: Text(
-        'A short reminder to read at Fajr, Dhuhr, Asr, Maghrib and Isha, wherever you are. Your location stays on this phone and is only used to work out prayer times.',
-        style: TextStyle(fontSize: 13, height: 1.4, color: colorScheme.onSurfaceVariant),
+    final reminders = context.watch<AppState>().reminders;
+    final now = !reminders.enabled
+        ? 'Off'
+        : switch (reminders.mode) {
+            ReminderMode.smart => 'Smart time',
+            ReminderMode.prayer => 'With each prayer',
+            ReminderMode.custom => 'Every day at ${TimeOfDay(hour: reminders.customMinutes ~/ 60, minute: reminders.customMinutes % 60).format(context)}',
+          };
+    return Material(
+      color: colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(16),
+      child: ListTile(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+        leading: Icon(Icons.notifications_none_rounded, color: colorScheme.onSurfaceVariant),
+        title: const Text('Alerts', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        subtitle: Text(now, style: TextStyle(fontSize: 12.5, color: colorScheme.onSurfaceVariant)),
+        trailing: Icon(Icons.chevron_right_rounded, color: colorScheme.onSurfaceVariant),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AlertsScreen())),
       ),
     );
   }

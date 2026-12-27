@@ -5,14 +5,17 @@ import '../config/feature_flags.dart';
 import '../services/app_state.dart';
 import '../services/friend_nudge_checker.dart';
 import '../services/friends_service.dart';
+import '../services/host_channel.dart';
 import '../services/playback_service.dart';
 import '../widgets/coach_tour.dart';
+import '../widgets/invite_sheet.dart';
 import '../widgets/mini_player_bar.dart';
 import 'bookmarks_screen.dart';
 import 'browse_screen.dart';
 import 'friends_screen.dart';
 import 'home_screen.dart';
 import 'listen_screen.dart';
+import 'reading_screen.dart';
 
 /// Persistent bottom-tab shell around the app's five top-level destinations.
 ///
@@ -36,6 +39,10 @@ class RootScreen extends StatefulWidget {
 
 class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   int _selectedIndex = 0;
+  late final PlaybackService _playback;
+
+  /// A friend code from an invite link, for the Friends tab to answer.
+  final _invite = ValueNotifier<String?>(null);
 
   final _continueReadingKey = GlobalKey();
   final _browseTabKey = GlobalKey();
@@ -45,6 +52,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _playback = context.read<PlaybackService>();
     if (FeatureFlags.friendsEnabled) {
       WidgetsBinding.instance.addObserver(this);
       _checkFriendNudges();
@@ -52,9 +60,9 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     // Lets a finished Surah advance into the next one on its own, without
     // PlaybackService needing to know about QuranRepository or the reciter
     // setting itself - see AppState.playSurah.
-    context.read<PlaybackService>().configureAutoAdvance(
-      (nextSurahNumber) => context.read<AppState>().playSurah(context.read<PlaybackService>(), nextSurahNumber),
-    );
+    _playback.configureAutoAdvance((nextSurahNumber) => context.read<AppState>().playSurah(_playback, nextSurahNumber));
+    _playback.addListener(_rememberListening);
+    HostChannel.listen(_openLink);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final appState = context.read<AppState>();
@@ -80,8 +88,39 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     });
   }
 
+  /// wird://add/WIRD-7F3K2 from a friend's invite, wird://read/94/5 from the
+  /// verse widget. Links come from outside, so anything malformed is ignored.
+  void _openLink(Uri link) {
+    if (!mounted) return;
+    final parts = link.pathSegments;
+    final navigator = Navigator.of(context);
+    if (link.host == 'add' && parts.length == 1 && FeatureFlags.friendsEnabled) {
+      final code = friendCodeIn(parts[0]);
+      if (code == null) return;
+      navigator.popUntil((route) => route.isFirst);
+      setState(() => _selectedIndex = 4);
+      _invite.value = code;
+    } else if (link.host == 'read' && parts.length == 2) {
+      final surah = int.tryParse(parts[0]) ?? 0;
+      final ayah = int.tryParse(parts[1]) ?? 0;
+      final ayahs = context.read<AppState>().quran.ayahsForSurah(surah).length;
+      if (ayah < 1 || ayah > ayahs) return;
+      navigator.popUntil((route) => route.isFirst);
+      navigator.push(MaterialPageRoute(
+        builder: (_) => ReadingScreen(initialSurahNumber: surah, initialAyahNumber: ayah, updatesContinuePoint: false),
+      ));
+    }
+  }
+
+  void _rememberListening() {
+    final state = _playback.surahState;
+    if (state.isActive) context.read<AppState>().saveListeningPoint(state.surahNumber!, state.currentAyahIndex);
+  }
+
   @override
   void dispose() {
+    _playback.removeListener(_rememberListening);
+    _invite.dispose();
     if (FeatureFlags.friendsEnabled) WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -114,7 +153,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
           const BrowseScreen(),
           const ListenScreen(),
           const BookmarksScreen(),
-          if (FeatureFlags.friendsEnabled) const FriendsScreen(),
+          if (FeatureFlags.friendsEnabled) FriendsScreen(invite: _invite),
         ],
       ),
       // Explicit theming rather than the Material 3 defaults, to keep this

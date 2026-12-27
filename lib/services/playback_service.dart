@@ -102,6 +102,40 @@ class PlaybackService extends ChangeNotifier {
 
   double get speed => _player.speed;
 
+  final Stopwatch _listening = Stopwatch();
+
+  /// Time spent actually listening since the app was opened.
+  Duration get listened => _listening.elapsed;
+
+  /// How far through the current ayah the recitation is, from 0 to 1.
+  double get ayahProgress {
+    final length = _player.duration?.inMilliseconds ?? 0;
+    return length == 0 ? 0 : (_player.position.inMilliseconds / length).clamp(0.0, 1.0);
+  }
+
+  Timer? _sleepTimer;
+  bool _sleepAtSurahEnd = false;
+
+  /// When the sleep timer will pause the recitation, if it runs on a clock.
+  DateTime? sleepAt;
+
+  bool get sleepSet => sleepAt != null || _sleepAtSurahEnd;
+
+  /// Pauses [after] some time, or stops [atSurahEnd]. Neither switches the
+  /// timer off.
+  void setSleep({Duration? after, bool atSurahEnd = false}) {
+    _sleepTimer?.cancel();
+    _sleepAtSurahEnd = atSurahEnd;
+    sleepAt = after == null ? null : DateTime.now().add(after);
+    _sleepTimer = after == null
+        ? null
+        : Timer(after, () {
+            setSleep();
+            if (_mode == _Mode.surah) _player.pause();
+          });
+    notifyListeners();
+  }
+
   Future<void> setSpeed(double value) async {
     await _player.setSpeed(value);
     notifyListeners();
@@ -180,6 +214,7 @@ class PlaybackService extends ChangeNotifier {
       };
       if (status != surahState.status) {
         surahState = surahState.copyWith(status: status);
+        status == SurahPlaybackStatus.playing ? _listening.start() : _listening.stop();
         notifyListeners();
       }
     }
@@ -286,14 +321,15 @@ class PlaybackService extends ChangeNotifier {
     if (_mode != _Mode.surah) return;
     _mode = _Mode.none;
     _player.stop();
+    _listening.stop();
     surahState = SurahPlaybackState.idle;
-    notifyListeners();
+    setSleep();
   }
 
   Future<void> _advanceToNextSurah() async {
     final current = surahState.surahNumber;
     final jump = _jumpToSurah;
-    if (current == null || jump == null || current >= 114) {
+    if (current == null || jump == null || current >= 114 || _sleepAtSurahEnd) {
       stopSurah();
       return;
     }
@@ -302,6 +338,7 @@ class PlaybackService extends ChangeNotifier {
 
   @override
   void dispose() {
+    _sleepTimer?.cancel();
     verseState.dispose();
     _player.dispose();
     super.dispose();

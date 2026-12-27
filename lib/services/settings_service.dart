@@ -2,6 +2,8 @@ import 'package:hive/hive.dart';
 
 import '../models/quran_script.dart';
 import '../models/reciter.dart';
+import '../models/scenery.dart';
+import '../models/translation_language.dart';
 import 'hive_service.dart';
 
 /// Persisted values: 'system', 'light', 'dark'.
@@ -32,6 +34,18 @@ class SettingsService {
   bool getUseSimpleTranslation() => _box.get('useSimpleTranslation') as bool? ?? false;
 
   Future<void> saveUseSimpleTranslation(bool value) => _box.put('useSimpleTranslation', value);
+
+  TranslationLanguage getTranslationLanguage() {
+    final value = _box.get('translationLanguage') as String?;
+    return TranslationLanguage.values.firstWhere((l) => l.name == value, orElse: () => TranslationLanguage.english);
+  }
+
+  Future<void> saveTranslationLanguage(TranslationLanguage value) => _box.put('translationLanguage', value.name);
+
+  /// Null means a new place as the reader goes on.
+  Scenery? getScenery() => Scenery.values.asNameMap()[_box.get('scenery')];
+
+  Future<void> saveScenery(Scenery? value) => _box.put('scenery', value?.name);
 
   DateTime? getLastWelcomedDate() {
     final value = _box.get('lastWelcomedDate') as String?;
@@ -84,6 +98,30 @@ class SettingsService {
   bool getRemindersEnabled() => _box.get('remindersEnabled') as bool? ?? false;
 
   Future<void> saveRemindersEnabled(bool value) => _box.put('remindersEnabled', value);
+
+  /// 'smart', 'prayer' or 'custom'. Anyone who switched reminders on before
+  /// there was a choice has prayer times.
+  String getReminderMode() => _box.get('reminderMode') as String? ?? 'prayer';
+
+  Future<void> saveReminderMode(String mode) => _box.put('reminderMode', mode);
+
+  /// Minutes after midnight for the 'custom' mode.
+  int getReminderMinutes() => _box.get('reminderMinutes') as int? ?? 20 * 60;
+
+  Future<void> saveReminderMinutes(int minutes) => _box.put('reminderMinutes', minutes);
+
+  /// Where listening last got to: surah number and ayah index.
+  (int, int)? getListeningPoint() {
+    final surah = _box.get('listeningSurah') as int?;
+    return surah == null ? null : (surah, _box.get('listeningAyahIndex') as int? ?? 0);
+  }
+
+  Future<void> saveListeningPoint(int surah, int ayahIndex) =>
+      _box.putAll({'listeningSurah': surah, 'listeningAyahIndex': ayahIndex});
+
+  bool getAlertsAsked() => _box.get('alertsAsked') as bool? ?? false;
+
+  Future<void> saveAlertsAsked() => _box.put('alertsAsked', true);
 
   /// Last known coarse location, kept only on this device for computing
   /// prayer times - never uploaded anywhere.

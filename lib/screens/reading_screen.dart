@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:confetti/confetti.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:provider/provider.dart';
@@ -13,10 +12,13 @@ import '../models/bookmark.dart';
 import '../models/juz_progress.dart';
 import '../models/quran_script.dart';
 import '../models/reciter.dart';
+import '../models/translation_language.dart';
 import '../services/app_state.dart';
 import '../services/playback_service.dart';
 import '../widgets/completion_dialog.dart';
 import '../widgets/quick_page_physics.dart';
+import '../widgets/sky_scene.dart';
+import '../widgets/translation_text.dart';
 
 /// Surahs that traditionally omit the opening Bismillah (only At-Tawbah).
 const _surahsWithoutBismillah = {9};
@@ -34,6 +36,10 @@ String _withoutAyahEndOrnament(String text) {
   if (i == -1) return text;
   return text.substring(0, i).trimRight();
 }
+
+/// What a reading session has added up to so far, handed from one surah's
+/// screen to the next so the timer and the summary cover the whole sitting.
+typedef ReadingSoFar = ({Duration elapsed, int ayahs, int hasanat});
 
 class ReadingScreen extends StatefulWidget {
   final int initialSurahNumber;
@@ -56,6 +62,9 @@ class ReadingScreen extends StatefulWidget {
   /// Optional position change callback.
   final void Function(int surahNumber, int ayahNumber)? onPositionChanged;
 
+  /// Set when this screen carries on a session from a previous surah.
+  final ReadingSoFar? soFar;
+
   const ReadingScreen({
     super.key,
     required this.initialSurahNumber,
@@ -63,6 +72,7 @@ class ReadingScreen extends StatefulWidget {
     this.updatesContinuePoint = true,
     this.trackingBookmarkId,
     this.onPositionChanged,
+    this.soFar,
   });
 
   @override
@@ -77,24 +87,20 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
   late int _currentIndex;
   String? _trackingBookmarkId;
   late int _lastJuzNumber;
-  int _sessionAyahCount = 0;
-  int _sessionHasanat = 0;
+  late int _sessionAyahCount = widget.soFar?.ayahs ?? 0;
+  late int _sessionHasanat = widget.soFar?.hasanat ?? 0;
   late final ConfettiController _confettiController;
 
-  /// Ayahs already credited (hasanat + streak) during this reading-screen
-  /// visit, keyed `'surah:ayah'`. Scoped to this screen instance rather than
-  /// persisted, so hasanat is earned again on every genuine new visit -
-  /// matching hasanat being a reward for reciting, not a one-time badge -
-  /// while a synchronous `Set.add` still makes the check-and-mark atomic, so
-  /// the dwell timer and a page change racing for the same ayah can't both
-  /// slip through and double-credit it.
-  final Set<String> _creditedThisVisit = {};
+  /// Time in this session, for the summary at the end.
+  late Duration _elapsed = widget.soFar?.elapsed ?? Duration.zero;
 
+  /// Everything read today, shown on the timer. A new day starts from zero.
+  ///
   /// Held in a notifier rather than plain state so the once-a-second tick
-  /// repaints only the timer chip. A setState here would rebuild the whole
+  /// repaints only the timer. A setState here would rebuild the whole
   /// screen - including the PageView and its Arabic text layout - once every
   /// second, which lands mid-swipe and drops frames.
-  final ValueNotifier<Duration> _elapsed = ValueNotifier(Duration.zero);
+  late final ValueNotifier<Duration> _today = ValueNotifier(Duration(seconds: _appState.readingSecondsToday));
   Timer? _ticker;
 
   /// Credits the ayah currently on screen if the reader just sits on it
@@ -150,16 +156,11 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
         widget.trackingBookmarkId ?? (widget.updatesContinuePoint ? appState.defaultBookmark.id : null);
     _confettiController = ConfettiController(duration: const Duration(seconds: 2));
     _lastJuzNumber = quran.juzProgressFor(widget.initialSurahNumber, widget.initialAyahNumber).juzNumber;
-    // _elapsed already defaults to Duration.zero at field declaration - a
-    // fresh session's timer chip starts at 0:00, not at the app's lifetime
-    // total. It was previously seeded from appState.totalReadingSeconds,
-    // which is why the chip opened already showing hours/days of
-    // accumulated time instead of counting up from the start of this visit.
     // Only moves the bookmark to where this session opened - does NOT
     // credit the opening ayah as read. That happens in _onPageChanged, once
     // the reader has actually paged past it.
     _updateBookmarkPosition(_currentIndex);
-    context.read<AppState>().recordSessionStarted();
+    if (widget.soFar == null) context.read<AppState>().recordSessionStarted();
     _startTicker();
     _restartAutoCreditTimer(_currentIndex);
 
@@ -181,7 +182,7 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
     _flushReadingSeconds();
     _pageController.dispose();
     _confettiController.dispose();
-    _elapsed.dispose();
+    _today.dispose();
     _playback.stopVerse();
     super.dispose();
   }
@@ -204,8 +205,9 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
     _ticker?.cancel();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
-      _elapsed.value += const Duration(seconds: 1);
+      _elapsed += const Duration(seconds: 1);
       _unflushedSeconds++;
+      _today.value = Duration(seconds: _appState.readingSecondsToday + _unflushedSeconds);
       if (_unflushedSeconds >= _flushEverySeconds) _flushReadingSeconds();
     });
   }
@@ -253,9 +255,22 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
           Navigator.of(sheetContext).pop();
           _goToAyah(ayahNumber);
         },
+        onTextSize: () {
+          Navigator.of(sheetContext).pop();
+          _showTextSizeBar();
+        },
       ),
     );
   }
+
+  /// A slim bar along the bottom with nothing dimmed behind it, so the ayah
+  /// itself is the preview while the slider moves.
+  Future<void> _showTextSizeBar() => showModalBottomSheet<void>(
+        context: context,
+        barrierColor: Colors.transparent,
+        elevation: 0,
+        builder: (_) => const _TextSizeBar(),
+      );
 
   /// Moves the tracked bookmark to wherever the reader currently is - this
   /// is just "where to resume from", not a claim they've read this ayah, so
@@ -271,25 +286,15 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
 
   /// Credits an ayah as read - streak, hasanat, the lot. Reached either by
   /// paging past it (see [_onPageChanged]) or, if the reader just sits on it,
-  /// by [_restartAutoCreditTimer]'s dwell timer - so it guards against
-  /// crediting the same ayah twice regardless of which path gets there first.
-  /// `Set.add` returns false when the key was already present, so the check
-  /// and the mark happen as one synchronous step - nothing can land between
-  /// them the way it could with a check then a separately-awaited write.
-  void _creditAyahRead(int index) {
+  /// by [_restartAutoCreditTimer]'s dwell timer. Whichever gets there first,
+  /// [AppState.recordAyahRead] counts an ayah once per sitting, and the
+  /// session's own numbers follow what it says.
+  Future<void> _creditAyahRead(int index) async {
     final content = _contentAt(index);
-    final key = '${content.surahNumber}:${content.ayahNumber}';
-    if (!_creditedThisVisit.add(key)) return;
-    final appState = context.read<AppState>();
-    appState.recordAyahRead(content.surahNumber, content.ayahNumber);
-    _sessionHasanat += appState.quran.hasanatForAyah(content.surahNumber, content.ayahNumber);
-    // Counts the same thing hasanat just did - distinct ayahs actually
-    // credited this visit - not every time the reader crosses one. Living
-    // here (inside the guard) instead of a bare increment in _onPageChanged
-    // is what keeps this number and the hasanat number next to it honest
-    // against each other: swiping back and forth over the same ayah can't
-    // inflate one while the other stays capped.
+    if (!await _appState.recordAyahRead(content.surahNumber, content.ayahNumber)) return;
+    _sessionHasanat += _appState.quran.hasanatForAyah(content.surahNumber, content.ayahNumber);
     _sessionAyahCount++;
+    if (mounted) setState(() {});
   }
 
   /// Restarts the dwell timer for whichever ayah is now on screen. If the
@@ -404,14 +409,25 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
     }
   }
 
+  /// Hands this session to the screen that replaces this one, whose timer
+  /// carries on from what is saved.
+  ReadingSoFar _handOver() {
+    _stopTicker();
+    return (elapsed: _elapsed, ayahs: _sessionAyahCount, hasanat: _sessionHasanat);
+  }
+
   void _jumpToJuzStart(int juzNumber) {
     final juz = context.read<AppState>().quran.juzs.firstWhere((j) => j.number == juzNumber);
-    Navigator.of(context).push(
-      MaterialPageRoute(
+    final soFar = _handOver();
+    // Replaces rather than pushes, like moving into the next surah: Back
+    // always leaves reading instead of returning to the page before.
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
         builder: (_) => ReadingScreen(
           initialSurahNumber: juz.startSurah,
           initialAyahNumber: juz.startAyah,
           updatesContinuePoint: false,
+          soFar: soFar,
         ),
       ),
     );
@@ -435,6 +451,7 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
     // Let the burst actually be seen before the slide transition covers it.
     Future.delayed(dwell, () async {
       if (!mounted) return;
+      final soFar = _handOver();
       await Navigator.of(context).pushReplacement(_surahTransitionRoute(
         ReadingScreen(
           initialSurahNumber: widget.initialSurahNumber + 1,
@@ -442,6 +459,7 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
           updatesContinuePoint: _isTracking,
           trackingBookmarkId: _trackingBookmarkId,
           onPositionChanged: widget.onPositionChanged,
+          soFar: soFar,
         ),
       ));
     });
@@ -496,22 +514,13 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
       if (mounted) Navigator.of(context).pop();
       return;
     }
-    final appState = context.read<AppState>();
     await showCompletionDialog(
       context,
       ayahsThisSession: _sessionAyahCount,
-      ayahsToday: appState.ayahsReadToday,
+      timeThisSession: _elapsed,
       hasanatThisSession: _sessionHasanat,
     );
     if (mounted) Navigator.of(context).pop();
-  }
-
-  static String _formatElapsed(Duration elapsed) {
-    final hours = elapsed.inHours;
-    final minutes = (elapsed.inMinutes % 60).toString().padLeft(2, '0');
-    final seconds = (elapsed.inSeconds % 60).toString().padLeft(2, '0');
-    if (hours > 0) return '$hours:$minutes:$seconds';
-    return '$minutes:$seconds';
   }
 
   @override
@@ -582,9 +591,12 @@ class _ReadingScreenState extends State<ReadingScreen> with WidgetsBindingObserv
               _JuzProgressHeader(
                 progress: juzProgress,
                 sessionAyahCount: _sessionAyahCount,
-                elapsed: _elapsed,
                 hasanatLabel: _formatCompactHasanat(_sessionHasanat),
                 onTapJuz: () => _jumpToJuzStart(juzProgress.juzNumber),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: SkyTimerCard(today: _today),
               ),
               Expanded(
                 child: Stack(
@@ -703,14 +715,12 @@ String _formatCompactHasanat(int n) {
 class _JuzProgressHeader extends StatelessWidget {
   final JuzProgress progress;
   final int sessionAyahCount;
-  final ValueListenable<Duration> elapsed;
   final String hasanatLabel;
   final VoidCallback onTapJuz;
 
   const _JuzProgressHeader({
     required this.progress,
     required this.sessionAyahCount,
-    required this.elapsed,
     required this.hasanatLabel,
     required this.onTapJuz,
   });
@@ -754,15 +764,6 @@ class _JuzProgressHeader extends StatelessWidget {
                 label: '$sessionAyahCount',
                 tooltip: 'Verses read this session.',
               ),
-              const SizedBox(width: 10),
-              ValueListenableBuilder<Duration>(
-                valueListenable: elapsed,
-                builder: (context, value, _) => _StatChip(
-                  icon: Icons.timer_outlined,
-                  label: _ReadingScreenState._formatElapsed(value),
-                  tooltip: 'Time spent reading this session.',
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 8),
@@ -803,8 +804,7 @@ class _StatChip extends StatelessWidget {
             label,
             // Tabular figures give every digit the same advance width, so a
             // chip's width - and everything to its right in the row - stays
-            // put as the number inside it changes. Without this the ticking
-            // timer chip visibly shifted the whole row every second.
+            // put as the number inside it changes.
             style: TextStyle(fontSize: 12.5, color: colorScheme.onSurfaceVariant, fontFeatures: const [FontFeature.tabularFigures()]),
           ),
         ],
@@ -912,21 +912,29 @@ class _AyahPage extends StatelessWidget {
                         border: Border.all(color: colorScheme.outlineVariant, width: 1),
                       ),
                       alignment: Alignment.center,
-                      child: Text(
-                        useSimple ? ayah.simpleEnglishText : ayah.englishText,
-                        textAlign: TextAlign.center,
+                      child: TranslationText(
+                        ayah: ayah,
                         style: TextStyle(fontSize: 16 * fontScale, height: 1.6),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        foregroundColor: colorScheme.onSurfaceVariant,
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        minimumSize: const Size(0, 32),
-                      ),
-                      onPressed: () => appState.setUseSimpleTranslation(!useSimple),
-                      child: Text(useSimple ? 'Show original translation' : "I don't understand"),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        const TranslationLanguageButton(),
+                        if (appState.translationLanguage.isEnglish)
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: colorScheme.onSurfaceVariant,
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              minimumSize: const Size(0, 44),
+                            ),
+                            onPressed: () => appState.setUseSimpleTranslation(!useSimple),
+                            child: Text(useSimple ? 'Show original translation' : "I don't understand"),
+                          ),
+                      ],
                     ),
                   ],
                 ],
@@ -1086,11 +1094,13 @@ class _ReadingOptionsSheet extends StatefulWidget {
   final int totalAyahs;
   final int initialAyah;
   final ValueChanged<int> onGo;
+  final VoidCallback onTextSize;
 
   const _ReadingOptionsSheet({
     required this.totalAyahs,
     required this.initialAyah,
     required this.onGo,
+    required this.onTextSize,
   });
 
   @override
@@ -1098,20 +1108,12 @@ class _ReadingOptionsSheet extends StatefulWidget {
 }
 
 class _ReadingOptionsSheetState extends State<_ReadingOptionsSheet> {
-  static const _minScale = 0.8;
-  static const _maxScale = 1.6;
-
   late int _selectedAyah;
-
-  // Local so the slider tracks the finger smoothly; only committed to
-  // AppState (and therefore Hive) on release, not on every drag tick.
-  late double _fontScale;
 
   @override
   void initState() {
     super.initState();
     _selectedAyah = widget.initialAyah;
-    _fontScale = context.read<AppState>().fontScale;
   }
 
   @override
@@ -1174,15 +1176,15 @@ class _ReadingOptionsSheetState extends State<_ReadingOptionsSheet> {
             const SizedBox(height: 24),
             Divider(color: colorScheme.outlineVariant),
             const SizedBox(height: 16),
-            Text('TEXT SIZE', style: sectionLabelStyle),
-            Slider(
-              value: _fontScale,
-              min: _minScale,
-              max: _maxScale,
-              divisions: 8,
-              label: '${(_fontScale * 100).round()}%',
-              onChanged: (value) => setState(() => _fontScale = value),
-              onChangeEnd: (value) => appState.setFontScale(value),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.format_size_rounded),
+              title: const Text('Text size', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              trailing: Text(
+                '${(appState.fontScale * 100).round()}%',
+                style: TextStyle(fontSize: 13.5, color: colorScheme.onSurfaceVariant),
+              ),
+              onTap: widget.onTextSize,
             ),
             const SizedBox(height: 8),
             Text('SCRIPT', style: sectionLabelStyle),
@@ -1218,6 +1220,48 @@ class _ReadingOptionsSheetState extends State<_ReadingOptionsSheet> {
                 ),
                 Switch(value: appState.showTransliteration, onChanged: appState.setShowTransliteration),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TextSizeBar extends StatelessWidget {
+  const _TextSizeBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final appState = context.watch<AppState>();
+    final colorScheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: Container(
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: colorScheme.outlineVariant))),
+        padding: const EdgeInsets.fromLTRB(24, 12, 12, 12),
+        child: Row(
+          children: [
+            const Text('A', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            // A Slider takes all the height it is offered.
+            Expanded(
+              child: SizedBox(
+                height: 48,
+                child: Slider(
+                value: appState.fontScale,
+                min: 0.8,
+                max: 1.6,
+                divisions: 16,
+                semanticFormatterCallback: (value) => '${(value * 100).round()} percent',
+                onChanged: appState.previewFontScale,
+                onChangeEnd: appState.setFontScale,
+              ),
+              ),
+            ),
+            const Text('A', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600)),
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text('Done', style: TextStyle(fontWeight: FontWeight.w600, color: colorScheme.onSurface)),
             ),
           ],
         ),

@@ -56,6 +56,12 @@ class QuranRepository {
     final transliterationJson = await rootBundle.loadString('assets/data/quran_en_transliteration.json');
     final transliterationVerses = (jsonDecode(transliterationJson) as Map<String, dynamic>)['quran'] as List;
 
+    // Fateh Muhammad Jalandhari. Source: fawazahmed0/quran-api, edition
+    // "urd-fatehmuhammadja"; same order as the Arabic, checked by
+    // test/quran_ur_asset_test.dart.
+    final urduJson = await rootBundle.loadString('assets/data/quran_ur_jalandhari.json');
+    final urduVerses = (jsonDecode(urduJson) as Map<String, dynamic>)['quran'] as List;
+
     final ayahsBySurah = <int, List<Ayah>>{};
     final allAyahs = <Ayah>[];
     final globalIndex = <String, int>{};
@@ -73,6 +79,7 @@ class QuranRepository {
         englishText: en['text'] as String,
         simpleEnglishText: simple['text'] as String,
         transliterationText: translit['text'] as String,
+        urduText: (urduVerses[i] as Map<String, dynamic>)['text'] as String,
       );
       ayahsBySurah.putIfAbsent(surahNumber, () => []).add(ayah);
       globalIndex['$surahNumber:${ayah.ayahNumber}'] = allAyahs.length;

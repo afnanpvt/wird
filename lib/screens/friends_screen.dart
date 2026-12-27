@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../models/friend_profile.dart';
 import '../services/app_state.dart';
 import '../services/friend_nudge_checker.dart';
 import '../services/friends_service.dart';
+import '../widgets/friends_circle.dart';
+import '../widgets/invite_sheet.dart';
 import '../widgets/profile_avatar.dart';
 
 /// Entry point for the whole Friends feature (see docs/superpowers/specs/
@@ -17,7 +18,11 @@ import '../widgets/profile_avatar.dart';
 /// (or later from the Profile screen), and enabling Friends just publishes
 /// whichever avatar is already set.
 class FriendsScreen extends StatefulWidget {
-  const FriendsScreen({super.key});
+  /// A friend code from an invite link that opened the app, waiting to be
+  /// answered. Cleared once it has been.
+  final ValueNotifier<String?> invite;
+
+  const FriendsScreen({super.key, required this.invite});
 
   @override
   State<FriendsScreen> createState() => _FriendsScreenState();
@@ -43,6 +48,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
     setState(() {
       _profileFuture = Future.value(profile);
     });
+    // Someone here through an invite has that to answer first.
+    if (widget.invite.value != null) return;
     // Right after they've opted in is the one moment this explanation has
     // real context - asking cold, at first app launch, would mean the OS
     // permission dialog shows with no idea why it's even being asked.
@@ -74,9 +81,12 @@ class _FriendsScreenState extends State<FriendsScreen> {
         }
         final profile = snapshot.data;
         if (profile == null) {
-          return _FriendsSetup(service: _service, onComplete: _onSetupComplete);
+          return ValueListenableBuilder<String?>(
+            valueListenable: widget.invite,
+            builder: (_, code, _) => _FriendsSetup(service: _service, invited: code != null, onComplete: _onSetupComplete),
+          );
         }
-        return _FriendsHome(service: _service, profile: profile);
+        return _FriendsHome(service: _service, profile: profile, invite: widget.invite);
       },
     );
   }
@@ -89,9 +99,10 @@ class _FriendsScreenState extends State<FriendsScreen> {
 /// See the class doc above.
 class _FriendsSetup extends StatefulWidget {
   final FriendsService service;
+  final bool invited;
   final ValueChanged<FriendProfile> onComplete;
 
-  const _FriendsSetup({required this.service, required this.onComplete});
+  const _FriendsSetup({required this.service, required this.invited, required this.onComplete});
 
   @override
   State<_FriendsSetup> createState() => _FriendsSetupState();
@@ -117,7 +128,7 @@ class _FriendsSetupState extends State<_FriendsSetup> {
   Future<void> _confirm(String avatarSeed) async {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
-      setState(() => _error = "Friends needs a name to show your friends - what should we call you?");
+      setState(() => _error = "Add a name so your friends know it's you.");
       return;
     }
     setState(() {
@@ -135,7 +146,7 @@ class _FriendsSetupState extends State<_FriendsSetup> {
       if (!mounted) return;
       setState(() {
         _creating = false;
-        _error = "Something went wrong on our end - mind trying again?";
+        _error = "That didn't work. Check your connection and try again.";
       });
     }
   }
@@ -153,18 +164,18 @@ class _FriendsSetupState extends State<_FriendsSetup> {
             if (avatarSeed != null) Center(child: ProfileAvatar(seed: avatarSeed, size: 72)),
             const SizedBox(height: 20),
             Text(
-              'Read together, not alone',
+              widget.invited ? 'A friend invited you' : 'Read together',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: colorScheme.onSurface),
             ),
             const SizedBox(height: 8),
             Text(
-              "Add a few friends and gently nudge each other to keep reading. Nothing about what you read is ever shared - just your streak, if you choose to show it.",
+              'A small circle of people you know. They see whether you read today and the numbers you choose to show, never which verses.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13.5, height: 1.4, color: colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 28),
-            Text('YOUR NAME', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: colorScheme.onSurfaceVariant)),
+            Text('Your name', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: colorScheme.onSurfaceVariant)),
             const SizedBox(height: 8),
             TextField(
               controller: _nameController,
@@ -200,7 +211,7 @@ class _FriendsSetupState extends State<_FriendsSetup> {
                       height: 20,
                       child: CircularProgressIndicator(strokeWidth: 2, color: colorScheme.surface),
                     )
-                  : const Text("Let's go"),
+                  : Text(widget.invited ? 'Continue' : 'Start my circle'),
             ),
           ],
         ),
@@ -209,9 +220,6 @@ class _FriendsSetupState extends State<_FriendsSetup> {
   }
 }
 
-/// Shown once, right after Friends is enabled - explains why we're about
-/// to ask for notification permission before the OS dialog (which carries
-/// no context of its own) actually appears.
 /// A real confirmation moment for sending a friend request - a snackbar
 /// disappears too fast and doesn't feel like anything happened; this gives
 /// the action the same visual weight as the rest of the Friends flow.
@@ -243,7 +251,7 @@ class _RequestSentSheet extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            "They'll see it next time they open Wird - once they accept, you'll both show up on each other's leaderboard.",
+            "Once they accept, you'll be in each other's circle.",
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13.5, height: 1.4, color: colorScheme.onSurfaceVariant),
           ),
@@ -264,6 +272,9 @@ class _RequestSentSheet extends StatelessWidget {
   }
 }
 
+/// Shown once, right after Friends is enabled - explains why we're about
+/// to ask for notification permission before the OS dialog (which carries
+/// no context of its own) actually appears.
 class _NotificationsExplainerSheet extends StatelessWidget {
   const _NotificationsExplainerSheet();
 
@@ -309,35 +320,70 @@ class _NotificationsExplainerSheet extends StatelessWidget {
   }
 }
 
-/// The full Friends home once a profile exists: friend code / add friend,
-/// incoming requests, leaderboard, and visibility settings.
+/// The Friends home once a profile exists: the circle, anyone waiting to join
+/// it, and one way to invite more.
 class _FriendsHome extends StatefulWidget {
   final FriendsService service;
   final FriendProfile profile;
+  final ValueNotifier<String?> invite;
 
-  const _FriendsHome({required this.service, required this.profile});
+  const _FriendsHome({required this.service, required this.profile, required this.invite});
 
   @override
   State<_FriendsHome> createState() => _FriendsHomeState();
 }
 
 class _FriendsHomeState extends State<_FriendsHome> {
-  late FriendProfile _profile;
+  late FriendProfile _profile = widget.profile;
+  late final _friendUids = widget.service.friendUids();
+  late final _requests = widget.service.incomingRequests();
+
+  Future<List<CircleMember>>? _friends;
+  String _friendsKey = '';
 
   @override
   void initState() {
     super.initState();
-    _profile = widget.profile;
+    widget.invite.addListener(_answerInvite);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _answerInvite());
   }
 
-  Future<void> _addFriend() async {
+  @override
+  void dispose() {
+    widget.invite.removeListener(_answerInvite);
+    super.dispose();
+  }
+
+  /// Opened through someone's link: ask before anything is sent.
+  Future<void> _answerInvite() async {
+    final code = widget.invite.value;
+    if (code == null || !mounted) return;
+    widget.invite.value = null;
+    try {
+      final from = await widget.service.findByCode(code);
+      if (!mounted) return;
+      final yes = await showModalBottomSheet<bool>(
+        context: context,
+        showDragHandle: true,
+        builder: (_) => _JoinSheet(from: from),
+      );
+      if (yes == true) await _request(code);
+    } catch (e) {
+      _sayWhy(e);
+    }
+  }
+
+  Future<void> _invite(CircleMember me) async {
     final code = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (context) => const _AddFriendSheet(),
+      builder: (_) => InviteSheet(me: me, friendCode: _profile.friendCode),
     );
-    if (code == null || code.trim().isEmpty) return;
+    if (code != null) widget.invite.value = code;
+  }
+
+  Future<void> _request(String code) async {
     try {
       await widget.service.sendFriendRequestByCode(code);
       if (!mounted) return;
@@ -347,10 +393,35 @@ class _FriendsHomeState extends State<_FriendsHome> {
         builder: (context) => const _RequestSentSheet(),
       );
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e is ArgumentError ? '${e.message}' : "Couldn't send request")),
-      );
+      _sayWhy(e);
+    }
+  }
+
+  void _sayWhy(Object e) {
+    debugPrint('Invite failed: $e');
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(e is ArgumentError ? '${e.message}' : "That didn't work. Check your connection and try again.")),
+    );
+  }
+
+  Future<void> _remove(CircleMember member) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove ${member.displayName}?'),
+        content: const Text("You'll leave each other's circle."),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Keep')),
+          TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    try {
+      await widget.service.removeFriend(member.uid);
+    } catch (e) {
+      _sayWhy(e);
     }
   }
 
@@ -378,76 +449,155 @@ class _FriendsHomeState extends State<_FriendsHome> {
     if (updated != null && mounted) setState(() => _profile = updated);
   }
 
+  Future<List<CircleMember>> _load(List<String> uids) async {
+    final members = await Future.wait(uids.map((uid) async {
+      try {
+        final profile = await widget.service.getProfile(uid);
+        if (profile == null || !profile.friendsEnabled) return null;
+        return CircleMember.from(profile, await widget.service.getStats(uid));
+      } catch (e) {
+        debugPrint('Friend $uid not loaded: $e');
+        return null; // One unreachable friend shouldn't empty the circle.
+      }
+    }));
+    return members.nonNulls.toList();
+  }
+
+  Future<void> _refresh() async {
+    final uids = _friendsKey.isEmpty ? const <String>[] : _friendsKey.split(',');
+    final loaded = _load(uids);
+    await loaded;
+    if (mounted) setState(() => _friends = loaded);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final appState = context.watch<AppState>();
+    // You, from this phone's own numbers rather than what was last synced.
+    final me = CircleMember(
+      uid: _profile.uid,
+      displayName: appState.userName ?? _profile.displayName,
+      avatarSeed: appState.avatarSeed ?? _profile.avatarSeed,
+      streak: appState.streakState.currentStreak,
+      ayahsThisWeek: appState.ayahsReadThisWeek,
+      hasanatThisWeek: appState.hasanatThisWeek,
+      isSelf: true,
+      readToday: appState.ayahsReadToday > 0,
+    );
     return Scaffold(
       appBar: AppBar(
         elevation: 0,
         title: const Text('Friends'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.settings_rounded),
-            tooltip: 'Friends settings',
+            icon: const Icon(Icons.tune_rounded),
+            tooltip: 'What friends can see',
             onPressed: _openSettings,
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          _MinimalProfileRow(profile: _profile, onAddFriend: _addFriend),
-          const SizedBox(height: 28),
-          _RequestsList(service: widget.service),
-          const SizedBox(height: 12),
-          _Leaderboard(service: widget.service, onAddFriend: _addFriend),
-        ],
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(24),
+          children: [
+            _RequestsList(service: widget.service, requests: _requests),
+            StreamBuilder<List<String>>(
+              stream: _friendUids,
+              builder: (context, snapshot) {
+                final uids = snapshot.data ?? const <String>[];
+                final key = uids.join(',');
+                if (_friends == null || key != _friendsKey) {
+                  _friendsKey = key;
+                  _friends = _load(uids);
+                }
+                return FutureBuilder<List<CircleMember>>(
+                  future: _friends,
+                  builder: (context, snapshot) {
+                    final friends = snapshot.data;
+                    if (friends == null) {
+                      return const Padding(padding: EdgeInsets.only(top: 80), child: Center(child: CircularProgressIndicator()));
+                    }
+                    if (friends.isEmpty) return FirstInvite(me: me, onInvite: () => _invite(me));
+                    return FriendsCircle(me: me, friends: friends, onRemove: _remove);
+                  },
+                );
+              },
+            ),
+            const SizedBox(height: 32),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: colorScheme.onSurface,
+                foregroundColor: colorScheme.surface,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: const StadiumBorder(),
+              ),
+              onPressed: () => _invite(me),
+              child: const Text('Invite a friend'),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// Just enough identity to confirm "this is me" and act (add a friend) -
-/// the full profile (avatar, name, editing) already lives on the Profile
-/// screen, so this doesn't repeat it.
-class _MinimalProfileRow extends StatelessWidget {
-  final FriendProfile profile;
-  final VoidCallback onAddFriend;
+/// Shown when an invite link opened the app: who it is from, and one tap to
+/// say yes.
+class _JoinSheet extends StatelessWidget {
+  final FriendProfile from;
 
-  const _MinimalProfileRow({required this.profile, required this.onAddFriend});
+  const _JoinSheet({required this.from});
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        ProfileAvatar(seed: profile.avatarSeed, size: 36),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            profile.displayName,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            overflow: TextOverflow.ellipsis,
-          ),
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(child: ProfileAvatar(seed: from.avatarSeed, size: 80)),
+            const SizedBox(height: 16),
+            Text(
+              'Read with ${from.displayName}?',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              "You'll see when each other has read today.",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, height: 1.4, color: colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 24),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: colorScheme.onSurface,
+                foregroundColor: colorScheme.surface,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: const StadiumBorder(),
+              ),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Yes, ask them'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text('Not now', style: TextStyle(color: colorScheme.onSurfaceVariant)),
+            ),
+          ],
         ),
-        const SizedBox(width: 8),
-        OutlinedButton.icon(
-          onPressed: onAddFriend,
-          icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
-          label: const Text('Add'),
-          style: OutlinedButton.styleFrom(
-            visualDensity: VisualDensity.compact,
-            foregroundColor: colorScheme.onSurface,
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
 
-/// Everything about managing the Friends feature itself - your code,
-/// sharing an invite, going online/offline, and per-field visibility -
-/// tucked behind the gear icon rather than living on the main Friends
-/// screen, which is about friends and the leaderboard, not settings.
+/// What friends can see of you, behind the icon in the corner so the main
+/// screen stays about people.
 class _FriendsSettingsSheet extends StatefulWidget {
   final FriendProfile profile;
   final ValueChanged<bool> onOnlineChanged;
@@ -468,16 +618,6 @@ class _FriendsSettingsSheetState extends State<_FriendsSettingsSheet> {
     _profile = widget.profile;
   }
 
-  void _shareInvite() {
-    SharePlus.instance.share(
-      ShareParams(
-        text: "Join me on Wird, a Quran reading app.\n"
-            'Download: https://github.com/afnanpvt/wird/releases/latest/download/wird.apk\n'
-            "Then add me as a friend using code ${_profile.friendCode}.",
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -493,39 +633,15 @@ class _FriendsSettingsSheetState extends State<_FriendsSettingsSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Friends settings', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: colorScheme.onSurface)),
-              const SizedBox(height: 20),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(16)),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('YOUR CODE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: colorScheme.onSurfaceVariant)),
-                          const SizedBox(height: 4),
-                          Text(_profile.friendCode, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.share_rounded),
-                      tooltip: 'Share invite',
-                      onPressed: _shareInvite,
-                    ),
-                  ],
-                ),
-              ),
+              Text('What friends can see', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: colorScheme.onSurface)),
               const SizedBox(height: 20),
               Container(
                 decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(16)),
                 child: Column(
                   children: [
                     SwitchListTile(
-                      title: const Text('Online to friends'),
-                      subtitle: const Text('Off hides you completely and pauses nudges'),
+                      title: const Text('Visible to friends'),
+                      subtitle: const Text('Off hides you completely'),
                       value: _profile.friendsEnabled,
                       onChanged: (v) {
                         setState(() => _profile = _profile.copyWith(friendsEnabled: v));
@@ -535,7 +651,7 @@ class _FriendsSettingsSheetState extends State<_FriendsSettingsSheet> {
                     if (_profile.friendsEnabled) ...[
                       const Divider(height: 1),
                       SwitchListTile(
-                        title: const Text('Show streak'),
+                        title: const Text('My streak'),
                         value: _profile.showStreak,
                         onChanged: (v) {
                           setState(() => _profile = _profile.copyWith(showStreak: v));
@@ -543,7 +659,7 @@ class _FriendsSettingsSheetState extends State<_FriendsSettingsSheet> {
                         },
                       ),
                       SwitchListTile(
-                        title: const Text('Show ayahs read'),
+                        title: const Text('My ayahs this week'),
                         value: _profile.showAyahs,
                         onChanged: (v) {
                           setState(() => _profile = _profile.copyWith(showAyahs: v));
@@ -551,7 +667,7 @@ class _FriendsSettingsSheetState extends State<_FriendsSettingsSheet> {
                         },
                       ),
                       SwitchListTile(
-                        title: const Text('Show hasanat'),
+                        title: const Text('My hasanat this week'),
                         value: _profile.showHasanat,
                         onChanged: (v) {
                           setState(() => _profile = _profile.copyWith(showHasanat: v));
@@ -570,83 +686,15 @@ class _FriendsSettingsSheetState extends State<_FriendsSettingsSheet> {
   }
 }
 
-class _AddFriendSheet extends StatefulWidget {
-  const _AddFriendSheet();
-
-  @override
-  State<_AddFriendSheet> createState() => _AddFriendSheetState();
-}
-
-class _AddFriendSheetState extends State<_AddFriendSheet> {
-  final _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(24, 8, 24, MediaQuery.of(context).viewInsets.bottom + 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('Add a friend', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: colorScheme.onSurface)),
-          const SizedBox(height: 6),
-          Text(
-            "Enter the code they shared with you.",
-            style: TextStyle(fontSize: 13.5, color: colorScheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: 20),
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            textCapitalization: TextCapitalization.characters,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: 1),
-            decoration: InputDecoration(
-              // Every code starts with the fixed "WIRD-" prefix - showing it
-              // as a static label rather than making someone type it every
-              // time (they only ever enter the 5-character suffix).
-              prefixText: 'WIRD-',
-              prefixStyle: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: 1, color: colorScheme.onSurfaceVariant),
-              hintText: '7F3K2',
-              filled: true,
-              fillColor: colorScheme.surfaceContainerLow,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-              contentPadding: const EdgeInsets.symmetric(vertical: 16),
-            ),
-            onSubmitted: (value) => Navigator.of(context).pop('WIRD-$value'),
-          ),
-          const SizedBox(height: 20),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: colorScheme.onSurface,
-              foregroundColor: colorScheme.surface,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: const StadiumBorder(),
-            ),
-            onPressed: () => Navigator.of(context).pop('WIRD-${_controller.text}'),
-            child: const Text('Send request'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _RequestsList extends StatelessWidget {
   final FriendsService service;
-  const _RequestsList({required this.service});
+  final Stream<List<FriendRequest>> requests;
+  const _RequestsList({required this.service, required this.requests});
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<FriendRequest>>(
-      stream: service.incomingRequests(),
+      stream: requests,
       builder: (context, snapshot) {
         final requests = snapshot.data ?? const [];
         // Nothing pending - this section simply doesn't exist, rather than
@@ -658,8 +706,8 @@ class _RequestsList extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                requests.length == 1 ? '1 friend request' : '${requests.length} friend requests',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                requests.length == 1 ? 'Someone wants to join you' : '${requests.length} people want to join you',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 10),
               for (final request in requests) _RequestRow(service: service, request: request),
@@ -698,12 +746,13 @@ class _RequestRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(request.fromDisplayName, style: const TextStyle(fontWeight: FontWeight.w600)),
-                Text('wants to add you', style: TextStyle(fontSize: 13.5, color: colorScheme.onSurfaceVariant)),
+                Text('wants to read with you', style: TextStyle(fontSize: 13.5, color: colorScheme.onSurfaceVariant)),
               ],
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.cancel_rounded),
+            tooltip: 'Decline',
+            icon: const Icon(Icons.close_rounded),
             color: colorScheme.onSurfaceVariant,
             onPressed: () async {
               try {
@@ -712,12 +761,13 @@ class _RequestRow extends StatelessWidget {
                 debugPrint('Decline friend request failed: $e\n$stack');
                 if (!context.mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text("Couldn't decline - try again")),
+                  const SnackBar(content: Text("That didn't work. Try again.")),
                 );
               }
             },
           ),
           IconButton(
+            tooltip: 'Accept',
             icon: const Icon(Icons.check_circle_rounded),
             color: colorScheme.primary,
             onPressed: () async {
@@ -727,7 +777,7 @@ class _RequestRow extends StatelessWidget {
                 debugPrint('Accept friend request failed: $e\n$stack');
                 if (!context.mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text("Couldn't accept - try again")),
+                  const SnackBar(content: Text("That didn't work. Try again.")),
                 );
               }
             },
@@ -738,337 +788,57 @@ class _RequestRow extends StatelessWidget {
   }
 }
 
-enum _Rank { streak, ayahs, hasanat }
+/// Before anyone has joined: your own place in the circle, and who it is for.
+class FirstInvite extends StatelessWidget {
+  final CircleMember me;
+  final VoidCallback onInvite;
 
-extension on _Rank {
-  String get label => switch (this) { _Rank.streak => 'Streak', _Rank.ayahs => 'Ayahs', _Rank.hasanat => 'Hasanat' };
-  String get unit => switch (this) { _Rank.streak => 'day streak', _Rank.ayahs => 'ayahs this week', _Rank.hasanat => 'hasanat this week' };
-  IconData get icon => switch (this) {
-        _Rank.streak => Icons.local_fire_department_rounded,
-        _Rank.ayahs => Icons.menu_book_rounded,
-        _Rank.hasanat => Icons.auto_awesome_rounded,
-      };
-  int? valueOf(LeaderboardEntry e) => switch (this) {
-        _Rank.streak => e.streak,
-        _Rank.ayahs => e.ayahsThisWeek,
-        _Rank.hasanat => e.hasanatThisWeek,
-      };
-}
-
-/// The group's standings: pick what to rank by (streak, ayahs or hasanat
-/// this week), see where you stand and how far the next spot is, and who
-/// has read today. Friends who hide a stat sort below everyone who shares it.
-class _Leaderboard extends StatefulWidget {
-  final FriendsService service;
-  final VoidCallback onAddFriend;
-  const _Leaderboard({required this.service, required this.onAddFriend});
-
-  @override
-  State<_Leaderboard> createState() => _LeaderboardState();
-}
-
-class _LeaderboardState extends State<_Leaderboard> {
-  _Rank _rank = _Rank.streak;
-  Future<List<LeaderboardEntry>>? _future;
-  String _futureKey = '';
-
-  Future<List<LeaderboardEntry>> _load(List<String> friendUids) async {
-    final entries = <LeaderboardEntry>[];
-    final ownProfile = await widget.service.getOwnProfile();
-    if (ownProfile != null) {
-      final ownStats = await widget.service.getStats(ownProfile.uid);
-      entries.add(LeaderboardEntry.forSelf(ownProfile, ownStats));
-    }
-    for (final uid in friendUids) {
-      try {
-        final profile = await widget.service.getProfile(uid);
-        if (profile == null || !profile.friendsEnabled) continue;
-        final stats = await widget.service.getStats(uid);
-        entries.add(LeaderboardEntry.from(profile, stats));
-      } catch (_) {
-        // One unreachable friend shouldn't blank the whole board.
-      }
-    }
-    return entries;
-  }
-
-  List<LeaderboardEntry> _sorted(List<LeaderboardEntry> entries) {
-    final sorted = [...entries];
-    sorted.sort((a, b) {
-      final primary = (_rank.valueOf(b) ?? -1).compareTo(_rank.valueOf(a) ?? -1);
-      if (primary != 0) return primary;
-      return (b.hasanatThisWeek ?? -1).compareTo(a.hasanatThisWeek ?? -1);
-    });
-    return sorted;
-  }
-
-  Widget _empty() => FutureBuilder<FriendProfile?>(
-        future: widget.service.getOwnProfile(),
-        builder: (context, own) => _EmptyLeaderboard(friendCode: own.data?.friendCode, onAddFriend: widget.onAddFriend),
-      );
+  const FirstInvite({super.key, required this.me, required this.onInvite});
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<String>>(
-      stream: widget.service.friendUids(),
-      builder: (context, friendsSnapshot) {
-        final friendUids = friendsSnapshot.data ?? const [];
-        if (friendUids.isEmpty) return _empty();
-        // Cached per friend list: switching the ranking metric re-sorts
-        // locally instead of re-fetching every friend from Firestore.
-        final key = friendUids.join(',');
-        if (key != _futureKey) {
-          _futureKey = key;
-          _future = _load(friendUids);
-        }
-        return FutureBuilder<List<LeaderboardEntry>>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return Padding(
-                padding: const EdgeInsets.only(top: 32),
-                child: Center(
-                  child: TextButton(
-                    onPressed: () => setState(() => _futureKey = ''),
-                    child: const Text("Couldn't load friends. Tap to retry"),
-                  ),
-                ),
-              );
-            }
-            if (!snapshot.hasData) {
-              return const Padding(padding: EdgeInsets.only(top: 40), child: Center(child: CircularProgressIndicator()));
-            }
-            final entries = _sorted(snapshot.data!);
-            if (entries.length <= 1) return _empty();
-            final myIndex = entries.indexWhere((e) => e.isSelf);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (myIndex >= 0) _StandingCard(rank: _rank, entries: entries, myIndex: myIndex),
-                const SizedBox(height: 16),
-                SegmentedButton<_Rank>(
-                  showSelectedIcon: false,
-                  segments: [for (final r in _Rank.values) ButtonSegment(value: r, label: Text(r.label), icon: Icon(r.icon, size: 16))],
-                  selected: {_rank},
-                  onSelectionChanged: (s) => setState(() => _rank = s.first),
-                ),
-                const SizedBox(height: 16),
-                for (var i = 0; i < entries.length; i++) _LeaderboardRow(rank: i + 1, entry: entries[i], metric: _rank),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-}
-
-/// Headline for the board: your place and the exact gap to the next one up
-/// (or the lead you're holding) - real numbers only.
-class _StandingCard extends StatelessWidget {
-  final _Rank rank;
-  final List<LeaderboardEntry> entries;
-  final int myIndex;
-  const _StandingCard({required this.rank, required this.entries, required this.myIndex});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final me = entries[myIndex];
-    final mine = rank.valueOf(me) ?? 0;
-    final readCount = entries.where((e) => e.readToday).length;
-
-    final String detail;
-    if (myIndex == 0) {
-      final next = rank.valueOf(entries[1]);
-      detail = next == null ? "You're leading." : "You're leading by ${mine - next}.";
-    } else {
-      final above = entries[myIndex - 1];
-      final aboveValue = rank.valueOf(above);
-      detail = aboveValue == null ? '${above.displayName} is next up.' : '${aboveValue - mine} behind ${above.displayName}.';
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(18)),
-      child: Row(
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: colorScheme.primary.withValues(alpha: 0.14)),
-            child: Text(
-              '#${myIndex + 1}',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: colorScheme.primary),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('$mine ${rank.unit}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 2),
-                Text(detail, style: TextStyle(fontSize: 13, color: colorScheme.onSurfaceVariant)),
-                const SizedBox(height: 2),
-                Text(
-                  '$readCount of ${entries.length} read today',
-                  style: TextStyle(fontSize: 12.5, color: colorScheme.onSurfaceVariant),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LeaderboardRow extends StatelessWidget {
-  final int rank;
-  final LeaderboardEntry entry;
-  final _Rank metric;
-  const _LeaderboardRow({required this.rank, required this.entry, required this.metric});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final others = [for (final r in _Rank.values) if (r != metric) r];
-    final value = metric.valueOf(entry);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: entry.isSelf ? colorScheme.primary.withValues(alpha: 0.1) : colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-        border: entry.isSelf ? Border.all(color: colorScheme.primary.withValues(alpha: 0.4)) : null,
-      ),
-      child: Row(
-        children: [
-          _RankBadge(rank: rank),
-          const SizedBox(width: 10),
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              ProfileAvatar(seed: entry.avatarSeed, size: 40),
-              if (entry.readToday)
-                Positioned(
-                  right: -2,
-                  bottom: -2,
-                  child: Container(
-                    width: 16,
-                    height: 16,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: colorScheme.primary,
-                      border: Border.all(color: colorScheme.surface, width: 2),
-                    ),
-                    child: Icon(Icons.check_rounded, size: 10, color: colorScheme.onPrimary),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  entry.isSelf ? '${entry.displayName} (you)' : entry.displayName,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  [for (final r in others) '${r.valueOf(entry) ?? '-'} ${r.label.toLowerCase()}'].join('  ·  '),
-                  style: TextStyle(fontSize: 11.5, color: colorScheme.onSurfaceVariant),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            value == null ? '-' : '$value',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: value == null ? colorScheme.onSurfaceVariant : colorScheme.onSurface,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Drawn rank indicator - a tinted circle with a trophy glyph for the top
-/// 3, a plain number otherwise. Deliberately not emoji medals: those
-/// render as a different picture on every OS/keyboard skin, which reads as
-/// inconsistent rather than polished.
-class _RankBadge extends StatelessWidget {
-  final int rank;
-  const _RankBadge({required this.rank});
-
-  static const _tints = {
-    1: Color(0xFFD4AF37), // gold
-    2: Color(0xFFA8A9AD), // silver
-    3: Color(0xFFB08D57), // bronze
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final tint = _tints[rank];
-    return SizedBox(
-      width: 28,
-      height: 28,
-      child: tint == null
-          ? Center(
-              child: Text(
-                '$rank',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: colorScheme.onSurfaceVariant),
-              ),
-            )
-          : Container(
-              decoration: BoxDecoration(shape: BoxShape.circle, color: tint.withValues(alpha: 0.18)),
-              child: Icon(Icons.emoji_events_rounded, size: 16, color: tint),
-            ),
-    );
-  }
-}
-
-/// Shown the first time someone has zero friends - a warm, one-time
-/// explanation of what to do next rather than a bare "no friends" label.
-class _EmptyLeaderboard extends StatelessWidget {
-  final String? friendCode;
-  final VoidCallback onAddFriend;
-  const _EmptyLeaderboard({required this.friendCode, required this.onAddFriend});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 32),
+    return SceneryCard(
       child: Column(
         children: [
-          Icon(Icons.people_outline_rounded, size: 40, color: colorScheme.onSurfaceVariant),
-          const SizedBox(height: 16),
-          Text(
-            'No friends yet',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: colorScheme.onSurface),
+          const SizedBox(height: 28),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                child: ProfileAvatar(seed: me.avatarSeed, size: 78),
+              ),
+              const SizedBox(width: 14),
+              // The place kept for them.
+              Semantics(
+                button: true,
+                label: 'Invite a friend',
+                child: Material(
+                  color: const Color(0x33FFFFFF),
+                  shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 2)),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: onInvite,
+                    child: const SizedBox.square(dimension: 84, child: Icon(Icons.add_rounded, color: Colors.white, size: 34)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 28),
+          const Text(
+            'Who will you read with?',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white, fontSize: 22, height: 1.25, fontWeight: FontWeight.w700, letterSpacing: -0.3, shadows: SceneryCard.textShadow),
           ),
           const SizedBox(height: 8),
-          Text(
-            friendCode == null
-                ? "Add someone as a friend to see how you're both doing."
-                : "Add someone as a friend, or share your code $friendCode with them so they can add you.",
+          const Text(
+            "You'll see when each other has read today.",
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13.5, height: 1.4, color: colorScheme.onSurfaceVariant),
+            style: TextStyle(color: Colors.white, fontSize: 15, height: 1.4, fontWeight: FontWeight.w500, shadows: SceneryCard.textShadow),
           ),
-          const SizedBox(height: 20),
-          FilledButton.tonal(onPressed: onAddFriend, child: const Text('Add a friend')),
+          const SizedBox(height: 28),
         ],
       ),
     );

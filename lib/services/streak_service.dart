@@ -21,6 +21,8 @@ class StreakService {
   Box get _dailyReadingSecondsBox => Hive.box(HiveBoxes.dailyReadingSeconds);
   Box get _dailyHasanatBox => Hive.box(HiveBoxes.dailyHasanat);
 
+  Box get _readingHoursBox => Hive.box(HiveBoxes.readingHours);
+
   StreakState getState() {
     final map = _streakBox.get('state');
     if (map == null) return const StreakState();
@@ -68,16 +70,42 @@ class StreakService {
     await _saveLastProcessedDate(yesterday);
   }
 
+  /// How long without any reading before the next read starts a new sitting.
+  static const sittingGap = Duration(minutes: 5);
+
+  /// Marks the reader as active until [now], having been reading for the last
+  /// [span]. A gap longer than [sittingGap], or a new calendar day, starts a
+  /// new sitting in which every ayah can be earned again. Kept in Hive so
+  /// closing and reopening the app straight away continues the same sitting.
+  void _touchSitting(DateTime now, [Duration span = Duration.zero]) {
+    final last = DateTime.fromMillisecondsSinceEpoch(_streakBox.get('sittingAt') as int? ?? 0);
+    final gap = now.subtract(span).difference(last);
+    if (gap > sittingGap || dateKey(last) != dateKey(now)) _streakBox.put('sittingAyahs', <String>[]);
+    _streakBox.put('sittingAt', now.millisecondsSinceEpoch);
+  }
+
+  /// Adds [key] to the current sitting; false if it is already in it.
+  /// Synchronous (Hive updates its in-memory value at once), so two callers
+  /// racing for the same ayah can't both win.
+  bool _claimInSitting(String key, DateTime now) {
+    _touchSitting(now);
+    final read = List<String>.from(_streakBox.get('sittingAyahs') as List? ?? const []);
+    if (read.contains(key)) return false;
+    _streakBox.put('sittingAyahs', read..add(key));
+    return true;
+  }
+
   /// Call whenever the user reads an ayah (i.e. a reading-screen visit pages
   /// past it, or dwells on it long enough - see [QuranRepository.hasanatForAyah]
-  /// for [hasanat]). Every call unconditionally adds to today's counts and
-  /// total hasanat - deliberately re-earnable on every genuine reading pass,
-  /// not just the first time an ayah is ever read, matching hasanat being a
-  /// reward for reciting rather than a one-time completion badge. Not calling
-  /// this twice for the same pass is the caller's job (see
-  /// `_ReadingScreenState._creditAyahRead`'s per-visit guard).
-  Future<void> recordAyahRead(int surahNumber, int ayahNumber, int hasanat) async {
-    final today = dateOnly(DateTime.now());
+  /// for [hasanat]). An ayah counts once per sitting, wherever in the app it
+  /// is read; coming back to it in a later sitting earns it again, since
+  /// hasanat is a reward for reciting rather than a one-time badge.
+  ///
+  /// Returns whether it counted.
+  Future<bool> recordAyahRead(int surahNumber, int ayahNumber, int hasanat, {DateTime? now}) async {
+    now ??= DateTime.now();
+    if (!_claimInSitting('$surahNumber:$ayahNumber', now)) return false;
+    final today = dateOnly(now);
     final todayCount = (_dailyLogsBox.get(dateKey(today)) as int? ?? 0) + 1;
     await _dailyLogsBox.put(dateKey(today), todayCount);
 
@@ -96,6 +124,7 @@ class StreakService {
       await _saveState(updated);
       await _saveLastProcessedDate(today);
     }
+    return true;
   }
 
   /// Full day-by-day maps for [BackupService] to push - see [restoreFrom]
@@ -180,10 +209,45 @@ class StreakService {
   int getTotalReadingSeconds() => _streakBox.get('totalReadingSeconds') as int? ?? 0;
 
   Future<void> addReadingSeconds(int seconds) async {
-    await _streakBox.put('totalReadingSeconds', getTotalReadingSeconds() + seconds);
+    _touchSitting(DateTime.now(), Duration(seconds: seconds));
+    // Today's figure first: the reading timer reads it back straight away.
     final today = dateKey(DateTime.now());
     final todaySeconds = (_dailyReadingSecondsBox.get(today) as int? ?? 0) + seconds;
     await _dailyReadingSecondsBox.put(today, todaySeconds);
+    await _streakBox.put('totalReadingSeconds', getTotalReadingSeconds() + seconds);
+    final now = DateTime.now();
+    final hours = readingSecondsByHour(now);
+    hours[now.hour] += seconds;
+    await _readingHoursBox.put(dateKey(now), hours);
+  }
+
+  /// Seconds read in each of the 24 hours of [date]. Kept on this device only.
+  List<int> readingSecondsByHour(DateTime date) =>
+      List<int>.from(_readingHoursBox.get(dateKey(date)) as List? ?? List.filled(24, 0));
+
+  /// The hour this reader most often reads in, judged by how many of the last
+  /// three weeks' days include it (total time breaks a tie). Null until there
+  /// are three days to go on.
+  int? usualReadingHour({DateTime? now}) {
+    now ??= DateTime.now();
+    final days = List.filled(24, 0);
+    final total = List.filled(24, 0);
+    var known = 0;
+    for (var i = 1; i <= 21; i++) {
+      final hours = readingSecondsByHour(DateTime(now.year, now.month, now.day - i));
+      if (hours.every((s) => s == 0)) continue;
+      known++;
+      for (var h = 0; h < 24; h++) {
+        if (hours[h] >= 30) days[h]++;
+        total[h] += hours[h];
+      }
+    }
+    if (known < 3) return null;
+    var best = 0;
+    for (var h = 1; h < 24; h++) {
+      if (days[h] > days[best] || (days[h] == days[best] && total[h] > total[best])) best = h;
+    }
+    return best;
   }
 
   int readingSecondsOn(DateTime date) => _dailyReadingSecondsBox.get(dateKey(date)) as int? ?? 0;

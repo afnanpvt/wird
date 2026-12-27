@@ -108,7 +108,9 @@ class WirdColors {
 }
 
 class WirdApp extends StatelessWidget {
-  const WirdApp({super.key});
+  final Widget home;
+
+  const WirdApp({super.key, this.home = const _Bootstrap()});
 
   @override
   Widget build(BuildContext context) {
@@ -127,7 +129,7 @@ class WirdApp extends StatelessWidget {
       theme: _buildTheme(Brightness.light),
       darkTheme: _buildTheme(Brightness.dark),
       navigatorObservers: [routeObserver],
-      home: const _Bootstrap(),
+      home: home,
     );
   }
 

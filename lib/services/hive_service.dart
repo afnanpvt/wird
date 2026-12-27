@@ -9,18 +9,26 @@ class HiveBoxes {
   static const favoriteAyahs = 'favoriteAyahs';
   static const bookmarks = 'bookmarks';
   static const dailyHasanat = 'dailyHasanat';
+  static const readingHours = 'readingHours';
   static const friendNudgeThrottle = 'friendNudgeThrottle';
+
+  static const all = [
+    progress,
+    streak,
+    dailyLogs,
+    dailyReadingSeconds,
+    settings,
+    favoriteAyahs,
+    bookmarks,
+    dailyHasanat,
+    readingHours,
+    friendNudgeThrottle,
+  ];
 }
 
 Future<void> initHive() async {
   await Hive.initFlutter();
-  await Hive.openBox(HiveBoxes.progress);
-  await Hive.openBox(HiveBoxes.streak);
-  await Hive.openBox(HiveBoxes.dailyLogs);
-  await Hive.openBox(HiveBoxes.dailyReadingSeconds);
-  await Hive.openBox(HiveBoxes.settings);
-  await Hive.openBox(HiveBoxes.favoriteAyahs);
-  await Hive.openBox(HiveBoxes.bookmarks);
-  await Hive.openBox(HiveBoxes.dailyHasanat);
-  await Hive.openBox(HiveBoxes.friendNudgeThrottle);
+  for (final box in HiveBoxes.all) {
+    await Hive.openBox(box);
+  }
 }

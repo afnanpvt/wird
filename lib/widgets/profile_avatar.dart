@@ -6,7 +6,7 @@ import '../models/avatar_seeds.dart';
 /// Renders a predefined avatar (see models/avatar_seeds.dart) - core app
 /// identity, used on the home screen's profile button, the Profile screen,
 /// onboarding's avatar step, and (once Friends is enabled) the Friends
-/// leaderboard.
+/// circle.
 class ProfileAvatar extends StatelessWidget {
   final String seed;
   final double size;

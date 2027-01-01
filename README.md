@@ -147,3 +147,9 @@ afnan.wird@gmail.com, or open an issue here on github. either works.
 ## a note on why this exists
 
 no pressure, no guilt, no cloud. just you and a book that's been read the same way for fourteen hundred years, tracked by an app that minds its own business.
+
+## license
+
+the code is released under the [MIT license](LICENSE).
+
+the license does not cover the bundled third party material: the quran translations, the fonts in `assets/fonts` (see the license and attribution files there), and any other third party asset. each stays under its owner's terms.
